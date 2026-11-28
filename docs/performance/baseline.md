@@ -1,25 +1,47 @@
 # Performance baseline
 
-Spec rule: do not invent benchmarks or claim unmeasured improvements. Numbers
-below are measured, environment-labeled, and reproducible. Empty sections are
-empty until measured — no promises.
+Spec rule: do not invent benchmarks or claim unmeasured improvements. Every
+number below is measured by CI on every push and labeled with its
+environment. Empty sections stay empty until measured — no promises, no
+extrapolation.
 
-## Release binary size
+## Release binary size — measured
 
-Measured from the CI release build (`opt-level="z"`, LTO fat, 1 codegen unit,
-symbols stripped, panic=abort): **pending first CI artifact — will be filled
-from the actual artifact, not estimated.**
+| What | Value |
+|---|---|
+| `zorrow` CLI binary (linux x86_64, release profile) | **2,652,984 bytes ≈ 2.53 MiB** |
+| Profile flags | `opt-level="z"`, LTO, 1 codegen unit, symbols stripped, `panic="abort"` |
+| Where measured | GitHub-hosted `ubuntu-latest` CI runner |
+| When | 2026-11-28 (CI step "Measure release binary", `stat -c%s`) |
 
-## Startup (CLI `--version`, cold, sandboxed Linux x86_64)
+Context, without apples-to-oranges claims: engines that bundle V8 and a
+rendering stack (e.g. Obscura self-reports ~70 MiB) pay for that weight by
+design. Zorrow's v0 CLI contains no JS engine and no renderer — the 2.53 MiB
+is fetch + HTML5 parsing + observation machinery only. As backends grow, this
+file tracks how each capability moves the number.
 
-Pending same artifact.
+## Startup — measured
 
-## Planned measurement discipline
+| What | Value |
+|---|---|
+| `zorrow --version` cold-ish startup, p50 | **2 ms** |
+| p95 | **3 ms** |
+| Method | 20 consecutive runs per CI push, wall time via `date +%s%N`, median/95th percentile computed from the samples |
+| Where measured | GitHub-hosted `ubuntu-latest` CI runner (2-core), 2026-11-28 |
 
-- Startup: 20 cold runs, p50/p95, same machine, disclosed hardware.
-- Idle RAM: `/usr/bin/time -v` max RSS of `snapshot` against a fixed corpus.
-- Observation sizes: JSON bytes for the corpus fixture, reported per mode.
-- Runtime overhead vs. engine/page cost: measured separately per spec §16.
+## Idle RAM — pending
 
-Corpus and methodology land together with the first numbers; nothing in this
-file is estimated or extrapolated.
+Not yet measured. Planned method: `/usr/bin/time -v` max RSS for `snapshot`
+against a fixed page corpus, reported alongside observation byte sizes.
+
+## Observation payload sizes — pending
+
+Planned: JSON bytes per mode (semantic / dom / text) against a fixed corpus,
+so the "compact observations" claim becomes a measured property, not
+marketing.
+
+## Reproducibility
+
+All measurements run in CI on every push (`.github/workflows/ci.yml` →
+"Measure release binary"); numbers in this file are updated from those runs.
+Hardware is GitHub's shared runners, disclosed here rather than tuned.

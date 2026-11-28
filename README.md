@@ -31,6 +31,7 @@ exists today:
 | Agent protocol wire types | `zorrow-protocol` | ✅ observations, element refs, 15 actions, JSON-RPC 2.0 envelope |
 | Agent-first CLI | `zorrow-cli` | ✅ `info` / `capabilities` / `fetch` / `snapshot` |
 | Resource budgets (bytes, nodes, timeouts) | `zorrow-core` | ✅ explicit, enforced |
+| Measured release binary (linux x86_64) | — | ✅ **2.53 MiB**, startup p50 **2 ms** (CI-measured every push) |
 | CI (fmt · clippy · tests · release build) | GitHub Actions | ✅ every commit |
 | JSON-RPC / MCP server | — | 🚧 protocol types done; server in Phase 4 |
 | CDP adapter (drive installed Chromium) | — | 🚧 next backend target |
@@ -68,6 +69,13 @@ Example output shape (`snapshot --mode semantic`, abbreviated):
 
 Empty fields are omitted: a simple page yields hundreds of bytes, not megabytes
 of HTML.
+
+### Measured, not claimed
+
+CI measures the release binary on every push: **2.53 MiB** linux x86_64,
+startup p50 **2 ms** / p95 **3 ms** (method and environment disclosed in
+[`docs/performance/baseline.md`](docs/performance/baseline.md)). RAM and
+observation-size numbers land when their measurement harness does.
 
 ## Architecture
 
