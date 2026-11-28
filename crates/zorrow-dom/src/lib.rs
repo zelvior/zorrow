@@ -22,7 +22,7 @@ use std::rc::{Rc, Weak};
 use html5ever::parse_document;
 use markup5ever::interface::tree_builder::{ElementFlags, NodeOrText, QuirksMode, TreeSink};
 use markup5ever::{Attribute, ExpandedName, QualName};
-use tendril::StrTendril;
+use tendril::{StrTendril, TendrilSink};
 
 pub mod walk;
 
@@ -344,7 +344,7 @@ fn attach_child(parent: &Handle, child: Handle) {
 fn try_append_to_text(target: &Handle, text: &StrTendril) -> bool {
     match &target.data {
         NodeData::Text { contents } => {
-            contents.borrow_mut().push_str(text);
+            contents.borrow_mut().push_slice(text);
             true
         }
         _ => false,
