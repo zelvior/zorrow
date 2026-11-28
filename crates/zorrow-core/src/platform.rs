@@ -24,8 +24,16 @@ impl PlatformInfo {
             arch: std::env::consts::ARCH,
             os: std::env::consts::OS,
             family: std::env::consts::FAMILY,
-            pointer_width: if cfg!(target_pointer_width = "32") { "32" } else { "64" },
-            endianness: if cfg!(target_endian = "big") { "big" } else { "little" },
+            pointer_width: if cfg!(target_pointer_width = "32") {
+                "32"
+            } else {
+                "64"
+            },
+            endianness: if cfg!(target_endian = "big") {
+                "big"
+            } else {
+                "little"
+            },
             debug_assertions: cfg!(debug_assertions),
         }
     }
