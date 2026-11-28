@@ -332,7 +332,7 @@ mod tests {
     use super::*;
     use zorrow_dom::parse_html_document;
 
-    const FIXTURE: &str = r#"
+    const FIXTURE: &str = r##"
         <!DOCTYPE html>
         <html>
         <head><title>Docs Search</title></head>
@@ -351,7 +351,7 @@ mod tests {
             <script>var x = 1;</script>
         </body>
         </html>
-    "#;
+    "##;
 
     fn fixture_doc() -> Document {
         parse_html_document(FIXTURE.as_bytes()).expect("parse fixture")
