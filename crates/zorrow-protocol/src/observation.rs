@@ -17,6 +17,8 @@ pub enum ObservationMode {
     Semantic,
     Accessibility,
     Dom,
+    /// Extracted plain text (bounded). Supported by the text backend.
+    Text,
     Visual,
     Network,
     Diff,
@@ -199,6 +201,7 @@ impl ObservationMode {
             ObservationMode::Semantic => "semantic",
             ObservationMode::Accessibility => "accessibility",
             ObservationMode::Dom => "dom",
+            ObservationMode::Text => "text",
             ObservationMode::Visual => "visual",
             ObservationMode::Network => "network",
             ObservationMode::Diff => "diff",
