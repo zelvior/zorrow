@@ -7,10 +7,9 @@ use std::time::Duration;
 use url::Url;
 use zorrow_core::text::truncate_bytes;
 use zorrow_core::{RuntimeConfig, ZResult, ZorrowError};
-use zorrow_dom::{Document, parse_html_document};
+use zorrow_dom::{parse_html_document, Document};
 use zorrow_engine_api::{
-    EngineAdapter, EngineCapabilities, NavigationOutcome, PageId, SnapshotRequest,
-    unsupported_mode,
+    unsupported_mode, EngineAdapter, EngineCapabilities, NavigationOutcome, PageId, SnapshotRequest,
 };
 use zorrow_protocol::{Action, ActionResult, Observation, ObservationMode, Support};
 
@@ -77,8 +76,7 @@ impl TextBackend {
             notes: vec![
                 "no JavaScript execution: content rendered by servers is what agents see"
                     .to_string(),
-                "no CSS parsing or layout: text extraction uses block-level heuristics"
-                    .to_string(),
+                "no CSS parsing or layout: text extraction uses block-level heuristics".to_string(),
                 "no rendering: no screenshots, no visual observations".to_string(),
                 "no cookie or storage handling yet (session layer comes with the runtime)"
                     .to_string(),
@@ -122,9 +120,7 @@ impl TextBackend {
                 ureq::Error::Status(code, resp) => {
                     ZorrowError::Network(format!("HTTP {code} for {}", resp.get_url()))
                 }
-                ureq::Error::Transport(transport) => {
-                    ZorrowError::Network(transport.to_string())
-                }
+                ureq::Error::Transport(transport) => ZorrowError::Network(transport.to_string()),
             })?;
 
         let status = response.status();
@@ -228,31 +224,31 @@ impl EngineAdapter for TextBackend {
     fn observe(&mut self, page: PageId, request: &SnapshotRequest) -> ZResult<Observation> {
         let state = self.page(page)?;
         match (&state.content, request.mode) {
-            (PageContent::Html(document), ObservationMode::Semantic) => Ok(Observation::Semantic(
-                observe::build_semantic_snapshot(
+            (PageContent::Html(document), ObservationMode::Semantic) => {
+                Ok(Observation::Semantic(observe::build_semantic_snapshot(
                     &state.final_url,
                     document,
                     state.revision,
                     request.max_bytes.min(self.config.max_text_bytes),
-                ),
-            )),
-            (PageContent::Html(document), ObservationMode::Dom) => Ok(Observation::Dom(
-                observe::build_dom_outline(
+                )))
+            }
+            (PageContent::Html(document), ObservationMode::Dom) => {
+                Ok(Observation::Dom(observe::build_dom_outline(
                     &state.final_url,
                     document,
                     state.revision,
                     request.max_nodes,
                     request.max_depth,
-                ),
-            )),
-            (PageContent::Html(document), ObservationMode::Text) => Ok(Observation::Text(
-                observe::build_text_observation(
+                )))
+            }
+            (PageContent::Html(document), ObservationMode::Text) => {
+                Ok(Observation::Text(observe::build_text_observation(
                     &state.final_url,
                     document,
                     state.revision,
                     request.max_bytes.min(self.config.max_text_bytes),
-                ),
-            )),
+                )))
+            }
             (PageContent::Raw { text, .. }, ObservationMode::Text) => Ok(Observation::Text(
                 observe::build_raw_text_observation(&state.final_url, state.revision, text),
             )),

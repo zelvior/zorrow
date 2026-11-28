@@ -10,8 +10,8 @@ use url::Url;
 use zorrow_core::text::{clamp_text, truncate_bytes};
 use zorrow_dom::walk::SKIPPED_TAGS;
 use zorrow_dom::{
-    Document, Handle, NodeData, attr_value, element_tag, element_text, extract_text,
-    find_element_by_tag, own_text, walk_elements,
+    attr_value, element_tag, element_text, extract_text, find_element_by_tag, own_text,
+    walk_elements, Document, Handle, NodeData,
 };
 use zorrow_protocol::{
     ControlRef, DomNode, DomOutline, FieldRef, FormRef, HeadingRef, ImageRef, LinkRef,
@@ -178,8 +178,7 @@ pub fn build_dom_outline(
     max_nodes: usize,
     max_depth: Option<u8>,
 ) -> DomOutline {
-    let root =
-        find_element_by_tag(&doc.document, "body").unwrap_or_else(|| doc.document.clone());
+    let root = find_element_by_tag(&doc.document, "body").unwrap_or_else(|| doc.document.clone());
     let mut nodes: Vec<DomNode> = Vec::new();
     walk_elements(&root, |node, depth| {
         if nodes.len() >= max_nodes {
@@ -286,9 +285,7 @@ fn build_form(form: &Handle) -> FormRef {
         };
         if matches!(tag.as_str(), "input" | "select" | "textarea") {
             let id_attr = attr_value(&node, "id");
-            let mut label = id_attr
-                .as_deref()
-                .and_then(|id| label_for.get(id).cloned());
+            let mut label = id_attr.as_deref().and_then(|id| label_for.get(id).cloned());
             if label.is_none() {
                 label = inherited.clone();
             }
@@ -360,8 +357,7 @@ mod tests {
     #[test]
     fn semantic_snapshot_has_all_categories() {
         let doc = fixture_doc();
-        let snap =
-            build_semantic_snapshot("https://example.test/docs/", &doc, 1, 64 * 1024);
+        let snap = build_semantic_snapshot("https://example.test/docs/", &doc, 1, 64 * 1024);
         assert_eq!(snap.title.as_deref(), Some("Docs Search"));
         assert_eq!(snap.stats.headings, 1);
         assert_eq!(snap.headings[0].id, "h1");
@@ -372,15 +368,17 @@ mod tests {
         assert_eq!(snap.links[0].text, "Guide");
         assert_eq!(snap.links[1].href, "https://other.test/x");
         assert_eq!(snap.images.len(), 1);
-        assert_eq!(snap.images[0].src.as_deref(), Some("https://example.test/logo.png"));
+        assert_eq!(
+            snap.images[0].src.as_deref(),
+            Some("https://example.test/logo.png")
+        );
         assert_eq!(snap.images[0].alt.as_deref(), Some("Logo"));
     }
 
     #[test]
     fn forms_get_fields_and_labels() {
         let doc = fixture_doc();
-        let snap =
-            build_semantic_snapshot("https://example.test/docs/", &doc, 1, 64 * 1024);
+        let snap = build_semantic_snapshot("https://example.test/docs/", &doc, 1, 64 * 1024);
         assert_eq!(snap.stats.forms, 1);
         let form = &snap.forms[0];
         assert_eq!(form.id, "f1");
@@ -405,8 +403,7 @@ mod tests {
     #[test]
     fn submit_buttons_are_controls() {
         let doc = fixture_doc();
-        let snap =
-            build_semantic_snapshot("https://example.test/docs/", &doc, 1, 64 * 1024);
+        let snap = build_semantic_snapshot("https://example.test/docs/", &doc, 1, 64 * 1024);
         let submit = snap
             .controls
             .iter()
@@ -418,8 +415,7 @@ mod tests {
     #[test]
     fn script_never_reaches_text() {
         let doc = fixture_doc();
-        let snap =
-            build_semantic_snapshot("https://example.test/docs/", &doc, 1, 64 * 1024);
+        let snap = build_semantic_snapshot("https://example.test/docs/", &doc, 1, 64 * 1024);
         let text = snap.text.expect("text present");
         assert!(text.contains("Find documentation quickly."));
         assert!(!text.contains("var x"));

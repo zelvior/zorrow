@@ -46,13 +46,9 @@ pub enum NodeData {
         system_id: StrTendril,
     },
     /// Character data.
-    Text {
-        contents: RefCell<StrTendril>,
-    },
+    Text { contents: RefCell<StrTendril> },
     /// An HTML comment.
-    Comment {
-        contents: StrTendril,
-    },
+    Comment { contents: StrTendril },
     /// An element with qualified name and attributes.
     Element {
         name: QualName,
@@ -132,7 +128,8 @@ pub fn parse_html_document(bytes: &[u8]) -> io::Result<Document> {
 impl TreeSink for Document {
     type Output = Self;
     type Handle = Handle;
-    type ElemName<'a> = ExpandedName<'a>
+    type ElemName<'a>
+        = ExpandedName<'a>
     where
         Self: 'a;
 
@@ -413,8 +410,7 @@ mod tests {
 
     #[test]
     fn malformed_input_is_repaired_not_rejected() {
-        let doc =
-            parse_html_document(b"<p>one<p>two<div>three</div>".as_slice()).expect("parse");
+        let doc = parse_html_document(b"<p>one<p>two<div>three</div>".as_slice()).expect("parse");
         let tags: Vec<String> = {
             let mut found = Vec::new();
             walk_elements(&doc.document, |node, _| {

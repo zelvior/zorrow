@@ -178,7 +178,11 @@ fn run(cli: &Cli) -> ZResult<()> {
                 println!(
                     "platform: {} [legacy class: {}]",
                     platform.summary(),
-                    if platform.is_legacy_class() { "yes" } else { "no" }
+                    if platform.is_legacy_class() {
+                        "yes"
+                    } else {
+                        "no"
+                    }
                 );
                 println!("backends: text (default)");
                 println!("Take less. Enable more.");
@@ -222,10 +226,7 @@ fn run(cli: &Cli) -> ZResult<()> {
             match observation {
                 Observation::Text(text_obs) => {
                     if cli.json {
-                        println!(
-                            "{}",
-                            serde_json::to_string(&text_obs).map_err(serde_err)?
-                        );
+                        println!("{}", serde_json::to_string(&text_obs).map_err(serde_err)?);
                     } else {
                         println!("{}", text_obs.text);
                     }
@@ -264,7 +265,10 @@ fn run(cli: &Cli) -> ZResult<()> {
                 max_depth: *max_depth,
             };
             let observation = backend.observe(page, &request)?;
-            println!("{}", serde_json::to_string(&observation).map_err(serde_err)?);
+            println!(
+                "{}",
+                serde_json::to_string(&observation).map_err(serde_err)?
+            );
             Ok(())
         }
     }

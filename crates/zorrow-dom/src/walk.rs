@@ -93,18 +93,50 @@ fn is_block_tag(tag: &str) -> bool {
     matches!(
         tag,
         "address"
-            | "article" | "aside"
-            | "blockquote" | "br" | "button"
-            | "caption" | "details" | "dd" | "div" | "dl" | "dt"
-            | "fieldset" | "figcaption" | "figure" | "footer" | "form"
-            | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "header" | "hgroup" | "hr"
-            | "label" | "li"
+            | "article"
+            | "aside"
+            | "blockquote"
+            | "br"
+            | "button"
+            | "caption"
+            | "details"
+            | "dd"
+            | "div"
+            | "dl"
+            | "dt"
+            | "fieldset"
+            | "figcaption"
+            | "figure"
+            | "footer"
+            | "form"
+            | "h1"
+            | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+            | "header"
+            | "hgroup"
+            | "hr"
+            | "label"
+            | "li"
             | "main"
             | "nav"
-            | "ol" | "option"
-            | "p" | "pre"
-            | "section" | "select" | "summary"
-            | "table" | "tbody" | "td" | "textarea" | "tfoot" | "th" | "thead" | "tr"
+            | "ol"
+            | "option"
+            | "p"
+            | "pre"
+            | "section"
+            | "select"
+            | "summary"
+            | "table"
+            | "tbody"
+            | "td"
+            | "textarea"
+            | "tfoot"
+            | "th"
+            | "thead"
+            | "tr"
             | "ul"
     )
 }
@@ -191,10 +223,9 @@ mod tests {
 
     #[test]
     fn extract_text_breaks_lines_at_blocks() {
-        let doc = parse_html_document(
-            b"<body><p>first para</p><p>second para</p><div>tail</div></body>",
-        )
-        .expect("parse");
+        let doc =
+            parse_html_document(b"<body><p>first para</p><p>second para</p><div>tail</div></body>")
+                .expect("parse");
         let text = extract_text(&doc.document, 10_000);
         assert!(text.contains("first para\nsecond para\ntail"), "{text}");
     }

@@ -11,7 +11,8 @@ use crate::error::{ZResult, ZorrowError};
 /// Default user agent: identifies the product without pretending to be
 /// another browser (engines that spoof user agents corrupt compatibility
 /// data for everyone).
-pub const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (compatible; Zorrow/0.1; +https://github.com/zelvior/zorrow) Zorrow-Agent-Runtime";
+pub const DEFAULT_USER_AGENT: &str =
+    "Mozilla/5.0 (compatible; Zorrow/0.1; +https://github.com/zelvior/zorrow) Zorrow-Agent-Runtime";
 
 /// Five mebibytes: the default response body cap.
 pub const DEFAULT_MAX_RESPONSE_BYTES: usize = 5 * 1024 * 1024;
@@ -66,17 +67,13 @@ impl RuntimeConfig {
             return Err(ZorrowError::Config("timeout_secs must be > 0".into()));
         }
         if self.max_response_bytes == 0 {
-            return Err(ZorrowError::Config(
-                "max_response_bytes must be > 0".into(),
-            ));
+            return Err(ZorrowError::Config("max_response_bytes must be > 0".into()));
         }
         if self.max_redirects == 0 {
             return Err(ZorrowError::Config("max_redirects must be > 0".into()));
         }
         if self.max_document_nodes == 0 {
-            return Err(ZorrowError::Config(
-                "max_document_nodes must be > 0".into(),
-            ));
+            return Err(ZorrowError::Config("max_document_nodes must be > 0".into()));
         }
         if self.max_text_bytes == 0 {
             return Err(ZorrowError::Config("max_text_bytes must be > 0".into()));

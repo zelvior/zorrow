@@ -118,5 +118,8 @@ fn unsupported_mode_fails_loudly() {
     // currently — so assert the honest error surface instead: https_only.
     let (_, stderr, ok) = zorrow(&["--json", "fetch", &url, "--https-only"]);
     assert!(!ok, "https_only must reject plain HTTP");
-    assert!(stderr.contains("plain HTTP is disabled"), "stderr: {stderr}");
+    assert!(
+        stderr.contains("plain HTTP is disabled"),
+        "stderr: {stderr}"
+    );
 }

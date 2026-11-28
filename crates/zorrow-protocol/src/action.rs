@@ -79,7 +79,10 @@ impl ActionResult {
         Self {
             ok: false,
             verification: Verification::Unsupported,
-            detail: Some(format!("action '{}' unsupported by backend '{backend}'", action.kind())),
+            detail: Some(format!(
+                "action '{}' unsupported by backend '{backend}'",
+                action.kind()
+            )),
             ref_id: action.ref_id().map(str::to_string),
         }
     }
