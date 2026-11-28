@@ -1,0 +1,22 @@
+[package]
+name = "zorrow-backend-text"
+description = "Zorrow's first engine backend: fetch + HTML5 parse + semantic observations, honestly capability-reported"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+zorrow-core = { workspace = true }
+zorrow-protocol = { workspace = true }
+zorrow-engine-api = { workspace = true }
+zorrow-dom = { workspace = true }
+url = { workspace = true }
+ureq = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

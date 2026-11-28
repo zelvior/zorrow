@@ -1,0 +1,16 @@
+[package]
+name = "zorrow-engine-api"
+description = "Zorrow Engine Adapter API: the boundary contract between Zorrow and browser engine backends"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+zorrow-core = { workspace = true }
+zorrow-protocol = { workspace = true }
+serde = { workspace = true }

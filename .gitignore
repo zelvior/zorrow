@@ -1,0 +1,15 @@
+# Build artifacts
+/target/
+**/*.rs.bk
+
+# Editor / OS noise
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Language SDKs (future phases)
+node_modules/
+__pycache__/
+*.pyc
+.venv/
