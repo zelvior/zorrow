@@ -23,23 +23,30 @@ const FIXTURE: &str = r#"
 </html>
 "#;
 
-/// Serve `body` once on an ephemeral 127.0.0.1 port; returns the URL.
-fn serve_once(body: &'static str) -> String {
+/// Serve `body` on an ephemeral 127.0.0.1 port for up to `n` connections.
+fn serve_n(body: &'static str, n: usize) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let addr = listener.local_addr().expect("addr");
     std::thread::spawn(move || {
-        if let Ok((mut stream, _)) = listener.accept() {
-            let mut buf = [0u8; 4096];
-            let _ = stream.read(&mut buf);
-            let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = stream.write_all(response.as_bytes());
-            let _ = stream.flush();
+        for _ in 0..n {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 4096];
+                let _ = stream.read(&mut buf);
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+                let _ = stream.flush();
+            }
         }
     });
     format!("http://{addr}/")
+}
+
+/// Serve `body` once on an ephemeral 127.0.0.1 port; returns the URL.
+fn serve_once(body: &'static str) -> String {
+    serve_n(body, 1)
 }
 
 fn zorrow(args: &[&str]) -> (String, String, bool) {
@@ -71,7 +78,8 @@ fn snapshot_semantic_end_to_end() {
 
 #[test]
 fn snapshot_text_mode_and_fetch_agree() {
-    let url = serve_once(FIXTURE);
+    // Two CLI commands hit this server; keep a few spare connections.
+    let url = serve_n(FIXTURE, 4);
     let (snapshot_out, stderr, ok) = zorrow(&["snapshot", &url, "--mode", "text"]);
     assert!(ok, "stderr: {stderr}");
     let value: serde_json::Value = serde_json::from_str(&snapshot_out).expect("valid JSON");
