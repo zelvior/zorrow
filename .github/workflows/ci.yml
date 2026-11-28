@@ -48,7 +48,18 @@ jobs:
           fi
 
       - name: Lints
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: |
+          set +e
+          OUT=$(cargo clippy --workspace --all-targets -- -D warnings 2>&1)
+          CODE=$?
+          # Surface errors as annotations (readable from the sandbox via the API).
+          echo "$OUT" | grep -E "^error(\[[a-z0-9]+\])?:|^  --> " | head -24 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
+          if [ $CODE -ne 0 ]; then
+            echo "::error::clippy failed with exit $CODE (full log in step output)"
+            exit 1
+          fi
 
       - name: Tests
         run: cargo test --workspace
