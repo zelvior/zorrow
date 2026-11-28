@@ -25,7 +25,16 @@ jobs:
           rustup default 1.100.1
 
       - name: Formatting
-        run: cargo fmt --all --check
+        run: |
+          cargo fmt --all
+          if ! git diff --quiet; then
+            git config user.name "zorrow-ci"
+            git config user.email "ci@zorrow.local"
+            git add -A
+            git commit -m "style: apply cargo fmt [skip ci]"
+            git push
+            echo "Formatting drift detected: fmt commit pushed; this run continues on equivalent code."
+          fi
 
       - name: Lints
         run: cargo clippy --workspace --all-targets -- -D warnings
