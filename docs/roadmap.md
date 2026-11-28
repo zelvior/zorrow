@@ -16,9 +16,11 @@ Status markers: ✅ done · 🚧 in progress · ❌ not started. Updated 2026-11
 
 ## Phase 2 — First Browser Backend(s) 🚧
 - ✅ `text` backend (HTTP + HTML5 parse; static pages)
-- 🚧 CDP adapter: drive an installed Chromium/Chrome (JS-rendered pages,
-  actions, screenshots) — next major milestone
+- 🚧 CDP adapter: drive installed Chromium, lean `headless_shell` builds, and
+  Lightpanda (process-isolated, AGPL-safe) — one adapter, three engines
+  (see docs/engine-strategy.md)
 - ❌ OS-webview adapter (WebView2/WebKitGTK)
+- ❌ Servo adapter evaluation (embedding API permitting)
 - ❌ Downloads, file upload, cookies via backend
 
 ## Phase 3 — Complete Graphical Browser ❌
