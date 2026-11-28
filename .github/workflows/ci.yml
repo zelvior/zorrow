@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: fmt · clippy · test · release build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pinned toolchain (see rust-toolchain.toml)
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
+          rustup default 1.100.1
+
+      - name: Formatting
+        run: cargo fmt --all --check
+
+      - name: Lints
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test --workspace
+
+      - name: Release build (size-optimized)
+        run: cargo build --release --workspace
+
+      - name: Record Cargo.lock
+        run: |
+          cargo generate-lockfile
+          if ! git diff --quiet -- Cargo.lock; then
+            git config user.name "zorrow-ci"
+            git config user.email "ci@zorrow.local"
+            git add Cargo.lock
+            git commit -m "chore: record Cargo.lock [skip ci]"
+            git push
+          else
+            echo "Cargo.lock unchanged"
+          fi
+
+      - name: Upload release binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: zorrow-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          path: target/release/zorrow
+          if-no-files-found: error
