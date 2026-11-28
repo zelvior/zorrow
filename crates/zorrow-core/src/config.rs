@@ -93,8 +93,10 @@ mod tests {
 
     #[test]
     fn zero_timeout_is_rejected() {
-        let mut cfg = RuntimeConfig::default();
-        cfg.timeout_secs = 0;
+        let cfg = RuntimeConfig {
+            timeout_secs: 0,
+            ..RuntimeConfig::default()
+        };
         assert!(cfg.validate().is_err());
     }
 }
