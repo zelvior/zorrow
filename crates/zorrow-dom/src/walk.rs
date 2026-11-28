@@ -158,45 +158,78 @@ pub fn find_element_by_tag(root: &Handle, tag: &str) -> Option<Handle> {
 }
 
 /// Extract visible-ish page text: skips `script`/`style`/`noscript`/
-/// `template` subtrees, breaks lines at block boundaries, collapses runs,
-/// and clamps to `max_bytes`. No CSS layout is performed (the text backend
-/// reports this limitation honestly).
+/// `template` subtrees, breaks lines at block boundaries, collapses
+/// whitespace runs, and clamps to `max_bytes`. Text nodes are emitted in
+/// document order, so inline markup (`Hello <b>world</b>.`) reads
+/// correctly. No CSS layout is performed (the text backend reports this
+/// limitation honestly).
 pub fn extract_text(root: &Handle, max_bytes: usize) -> String {
     let body = find_element_by_tag(root, "body").unwrap_or_else(|| root.clone());
-    let mut pieces: Vec<String> = Vec::new();
-    walk_elements(&body, |node, _| {
-        let tag = element_tag(node).unwrap_or_default();
-        if SKIPPED_TAGS.contains(&tag.as_str()) {
-            return false;
-        }
-        if is_block_tag(&tag) {
-            pieces.push(String::new()); // block boundary marker
-        }
-        let direct = own_text(node);
-        if !direct.trim().is_empty() {
-            pieces.push(direct);
-        }
-        true
-    });
 
-    let mut out = String::new();
-    let mut need_break = false;
-    for piece in pieces {
-        let trimmed = piece.trim();
-        if trimmed.is_empty() {
-            need_break = true;
-            continue;
-        }
-        if !out.is_empty() {
-            out.push(if need_break { '\n' } else { ' ' });
-        }
-        out.push_str(trimmed);
-        need_break = false;
-        if out.len() > max_bytes {
-            break;
+    // Document-order DFS over all node kinds. An empty string marks a
+    // block-element boundary (line break).
+    let mut pieces: Vec<String> = Vec::new();
+    let mut stack: Vec<Handle> = vec![body];
+    while let Some(node) = stack.pop() {
+        match &node.data {
+            NodeData::Text { contents } => pieces.push(contents.borrow().to_string()),
+            NodeData::Element { .. } => {
+                let tag = element_tag(&node).unwrap_or_default();
+                if SKIPPED_TAGS.contains(&tag.as_str()) {
+                    continue;
+                }
+                if is_block_tag(&tag) {
+                    pieces.push(String::new()); // block boundary
+                }
+                for child in node.children.borrow().iter().rev() {
+                    stack.push(child.clone());
+                }
+            }
+            _ => {}
         }
     }
-    truncate_bytes(&out, max_bytes)
+
+    // Concatenate raw text nodes, turn block boundaries into newlines.
+    let mut out = String::new();
+    for piece in pieces {
+        if piece.is_empty() {
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+            continue;
+        }
+        out.push_str(&piece);
+    }
+
+    // Normalize: collapse horizontal whitespace to single spaces, trim line
+    // edges, keep single newlines as paragraph breaks.
+    let mut norm = String::new();
+    let mut pending_space = false;
+    for ch in out.chars() {
+        if ch == '\n' {
+            while norm.ends_with(' ') {
+                norm.pop();
+            }
+            if !norm.is_empty() && !norm.ends_with('\n') {
+                norm.push('\n');
+            }
+            pending_space = false;
+            continue;
+        }
+        if ch.is_whitespace() {
+            pending_space = true;
+            continue;
+        }
+        if pending_space && !norm.is_empty() && !norm.ends_with('\n') {
+            norm.push(' ');
+        }
+        pending_space = false;
+        norm.push(ch);
+    }
+    while norm.ends_with(' ') {
+        norm.pop();
+    }
+    truncate_bytes(&norm, max_bytes)
 }
 
 /// Element count helper used by capability diagnostics and budgets.
