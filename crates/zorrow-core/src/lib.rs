@@ -38,7 +38,7 @@ mod tests {
         let s = "héllo wörld — ünïcode édge cases";
         let clamped = clamp_text(s, 10);
         assert!(clamped.len() <= 13); // 10 bytes + ellipsis
-        // Must not panic on multi-byte boundaries.
+                                      // Must not panic on multi-byte boundaries.
         let cyrillic = "одна очень длинная строка для проверки";
         let _ = clamp_text(cyrillic, 5);
     }

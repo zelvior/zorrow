@@ -93,9 +93,8 @@ mod tests {
 
     #[test]
     fn wrong_version_is_rejected() {
-        let err = serde_json::from_str::<JsonRpcRequest>(
-            r#"{"jsonrpc":"1.0","id":1,"method":"x"}"#,
-        );
+        let err =
+            serde_json::from_str::<JsonRpcRequest>(r#"{"jsonrpc":"1.0","id":1,"method":"x"}"#);
         assert!(err.is_err());
     }
 }
