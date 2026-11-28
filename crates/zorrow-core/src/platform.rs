@@ -18,14 +18,14 @@ pub struct PlatformInfo {
 }
 
 impl PlatformInfo {
-    /// Read the target properties recorded by Cargo at compile time.
+    /// Read the target properties known at compile time.
     pub fn detect() -> Self {
         Self {
-            arch: env!("CARGO_CFG_TARGET_ARCH"),
-            os: env!("CARGO_CFG_TARGET_OS"),
-            family: env!("CARGO_CFG_TARGET_FAMILY"),
-            pointer_width: env!("CARGO_CFG_TARGET_POINTER_WIDTH"),
-            endianness: env!("CARGO_CFG_TARGET_ENDIAN"),
+            arch: std::env::consts::ARCH,
+            os: std::env::consts::OS,
+            family: std::env::consts::FAMILY,
+            pointer_width: if cfg!(target_pointer_width = "32") { "32" } else { "64" },
+            endianness: if cfg!(target_endian = "big") { "big" } else { "little" },
             debug_assertions: cfg!(debug_assertions),
         }
     }
