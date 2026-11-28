@@ -240,9 +240,11 @@ mod tests {
         };
         let json = serde_json::to_string(&snap).expect("serialize");
         // Omitted empty fields keep observations small — the Zorrow contract.
-        assert!(!json.contains("headings"));
-        assert!(!json.contains("forms"));
-        assert!(json.contains("url"));
+        let value: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
+        assert!(value.get("headings").is_none(), "{json}");
+        assert!(value.get("forms").is_none(), "{json}");
+        assert!(value.get("text").is_none(), "{json}");
+        assert!(value.get("url").is_some());
     }
 
     #[test]
