@@ -1,0 +1,450 @@
+//! Observation builders: DOM → protocol types.
+//!
+//! Pure functions over the compact DOM so they are testable offline and
+//! reusable by future backends (e.g. a CDP adapter feeding the same
+//! protocol types from a rendered page).
+
+use std::collections::HashMap;
+
+use url::Url;
+use zorrow_core::text::{clamp_text, truncate_bytes};
+use zorrow_dom::walk::SKIPPED_TAGS;
+use zorrow_dom::{
+    attr_value, element_tag, element_text, extract_text, find_element_by_tag, own_text,
+    walk_elements, Document, Handle, NodeData,
+};
+use zorrow_protocol::{
+    ControlRef, DomNode, DomOutline, FieldRef, FormRef, HeadingRef, ImageRef, LinkRef,
+    SemanticSnapshot, SnapshotStats, TextObservation,
+};
+
+/// Build the semantic snapshot of a parsed document.
+pub fn build_semantic_snapshot(
+    base_url: &str,
+    doc: &Document,
+    revision: u32,
+    max_text_bytes: usize,
+) -> SemanticSnapshot {
+    let base = Url::parse(base_url).ok();
+    let root = &doc.document;
+
+    let title = find_element_by_tag(root, "title").map(|t| clamp_text(&element_text(&t), 200));
+
+    let mut headings: Vec<HeadingRef> = Vec::new();
+    let mut links: Vec<LinkRef> = Vec::new();
+    let mut images: Vec<ImageRef> = Vec::new();
+    let mut forms: Vec<FormRef> = Vec::new();
+    let mut controls: Vec<ControlRef> = Vec::new();
+
+    walk_elements(root, |node, _| {
+        let tag = element_tag(node).unwrap_or_default();
+        if SKIPPED_TAGS.contains(&tag.as_str()) {
+            return false;
+        }
+        match tag.as_str() {
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                let level: u8 = tag[1..].parse().unwrap_or(6);
+                headings.push(HeadingRef {
+                    id: String::new(),
+                    level,
+                    text: clamp_text(&element_text(node), 200),
+                });
+            }
+            "a" => {
+                if let Some(href) = attr_value(node, "href") {
+                    let lower = href.to_ascii_lowercase();
+                    if lower.starts_with('#') || lower.starts_with("javascript:") {
+                        return true;
+                    }
+                    links.push(LinkRef {
+                        id: String::new(),
+                        href: resolve(&base, &href),
+                        text: clamp_text(&element_text(node), 200),
+                    });
+                }
+            }
+            "img" => {
+                let src = attr_value(node, "src").map(|s| resolve(&base, &s));
+                let alt = attr_value(node, "alt").map(|a| truncate_bytes(a.trim(), 300));
+                images.push(ImageRef {
+                    id: String::new(),
+                    src,
+                    alt,
+                });
+            }
+            "form" => {
+                let form = build_form(node);
+                forms.push(form);
+            }
+            "button" => {
+                let name = attr_value(node, "aria-label")
+                    .map(|n| clamp_text(&n, 200))
+                    .or_else(|| Some(clamp_text(&element_text(node), 200)));
+                controls.push(ControlRef {
+                    id: String::new(),
+                    role: "button".to_string(),
+                    tag: tag.clone(),
+                    name,
+                });
+            }
+            "input" => {
+                let input_type = attr_value(node, "type")
+                    .unwrap_or_else(|| "text".to_string())
+                    .to_ascii_lowercase();
+                if matches!(input_type.as_str(), "submit" | "button" | "reset") {
+                    let name = attr_value(node, "aria-label")
+                        .map(|n| clamp_text(&n, 200))
+                        .or_else(|| attr_value(node, "value").map(|v| clamp_text(&v, 200)));
+                    controls.push(ControlRef {
+                        id: String::new(),
+                        role: "button".to_string(),
+                        tag: "input".to_string(),
+                        name,
+                    });
+                }
+            }
+            _ => {
+                if let Some(role) = attr_value(node, "role") {
+                    if matches!(
+                        role.as_str(),
+                        "button" | "link" | "checkbox" | "radio" | "menuitem" | "tab" | "switch"
+                    ) {
+                        let name = attr_value(node, "aria-label")
+                            .map(|n| clamp_text(&n, 200))
+                            .or_else(|| Some(clamp_text(&element_text(node), 200)));
+                        controls.push(ControlRef {
+                            id: String::new(),
+                            role,
+                            tag: tag.clone(),
+                            name,
+                        });
+                    }
+                }
+            }
+        }
+        true
+    });
+
+    // Assign stable refs by document order.
+    for (index, heading) in headings.iter_mut().enumerate() {
+        heading.id = format!("h{}", index + 1);
+    }
+    for (index, link) in links.iter_mut().enumerate() {
+        link.id = format!("l{}", index + 1);
+    }
+    for (index, image) in images.iter_mut().enumerate() {
+        image.id = format!("i{}", index + 1);
+    }
+    for (index, form) in forms.iter_mut().enumerate() {
+        form.id = format!("f{}", index + 1);
+        for (field_index, field) in form.fields.iter_mut().enumerate() {
+            field.id = format!("f{}n{}", index + 1, field_index + 1);
+        }
+    }
+    for (index, control) in controls.iter_mut().enumerate() {
+        control.id = format!("c{}", index + 1);
+    }
+
+    let text = extract_text(root, max_text_bytes);
+    let stats = SnapshotStats {
+        headings: headings.len(),
+        links: links.len(),
+        images: images.len(),
+        forms: forms.len(),
+        fields: forms.iter().map(|f| f.fields.len()).sum(),
+        controls: controls.len(),
+        text_bytes: text.len(),
+    };
+
+    SemanticSnapshot {
+        url: base_url.to_string(),
+        revision,
+        title,
+        stats,
+        headings,
+        links,
+        images,
+        forms,
+        controls,
+        text: Some(text),
+    }
+}
+
+/// Build a bounded DOM outline.
+pub fn build_dom_outline(
+    base_url: &str,
+    doc: &Document,
+    revision: u32,
+    max_nodes: usize,
+    max_depth: Option<u8>,
+) -> DomOutline {
+    let root = find_element_by_tag(&doc.document, "body").unwrap_or_else(|| doc.document.clone());
+    let mut nodes: Vec<DomNode> = Vec::new();
+    walk_elements(&root, |node, depth| {
+        if nodes.len() >= max_nodes {
+            return false;
+        }
+        if let Some(limit) = max_depth {
+            if depth > limit as usize {
+                return false;
+            }
+        }
+        let tag = element_tag(node).unwrap_or_default();
+        if SKIPPED_TAGS.contains(&tag.as_str()) {
+            return false;
+        }
+        let direct = own_text(node);
+        let direct = direct.trim();
+        let text = if direct.is_empty() {
+            None
+        } else {
+            Some(clamp_text(direct, 80))
+        };
+        nodes.push(DomNode {
+            id: format!("e{}", nodes.len() + 1),
+            depth,
+            tag,
+            node_id_attr: attr_value(node, "id").map(|v| truncate_bytes(&v, 100)),
+            class: attr_value(node, "class").map(|v| truncate_bytes(v.trim(), 200)),
+            text,
+        });
+        true
+    });
+    DomOutline {
+        url: base_url.to_string(),
+        revision,
+        nodes,
+    }
+}
+
+/// Text observation from a parsed HTML document.
+pub fn build_text_observation(
+    base_url: &str,
+    doc: &Document,
+    revision: u32,
+    max_text_bytes: usize,
+) -> TextObservation {
+    TextObservation {
+        url: base_url.to_string(),
+        revision,
+        text: extract_text(&doc.document, max_text_bytes),
+    }
+}
+
+/// Text observation from raw (non-HTML) content already bounded at fetch.
+pub fn build_raw_text_observation(base_url: &str, revision: u32, text: &str) -> TextObservation {
+    TextObservation {
+        url: base_url.to_string(),
+        revision,
+        text: text.to_string(),
+    }
+}
+
+/// Resolve `href` against the base URL; fall back to the raw value.
+fn resolve(base: &Option<Url>, href: &str) -> String {
+    match base {
+        Some(b) => match b.join(href) {
+            Ok(resolved) => resolved.as_str().to_string(),
+            Err(_) => href.to_string(),
+        },
+        None => href.to_string(),
+    }
+}
+
+/// Collect one form's metadata and fields, associating labels:
+/// `label[for]` by id, then wrapping labels, then `aria-label`.
+fn build_form(form: &Handle) -> FormRef {
+    let mut label_for: HashMap<String, String> = HashMap::new();
+    walk_elements(form, |node, _| {
+        if element_tag(node).as_deref() == Some("label") {
+            if let Some(for_id) = attr_value(node, "for") {
+                label_for.insert(for_id, clamp_text(&element_text(node), 200));
+            }
+        }
+        true
+    });
+
+    let mut fields: Vec<FieldRef> = Vec::new();
+    let mut stack: Vec<(Handle, Option<String>)> = form
+        .children
+        .borrow()
+        .iter()
+        .rev()
+        .cloned()
+        .map(|child| (child, None))
+        .collect();
+    while let Some((node, wrapping_label)) = stack.pop() {
+        let tag = element_tag(&node).unwrap_or_default();
+        if SKIPPED_TAGS.contains(&tag.as_str()) {
+            continue;
+        }
+        let inherited = if tag == "label" {
+            Some(clamp_text(&element_text(&node), 200))
+        } else {
+            wrapping_label
+        };
+        if matches!(tag.as_str(), "input" | "select" | "textarea") {
+            let id_attr = attr_value(&node, "id");
+            let mut label = id_attr.as_deref().and_then(|id| label_for.get(id).cloned());
+            if label.is_none() {
+                label = inherited.clone();
+            }
+            if label.is_none() {
+                label = attr_value(&node, "aria-label").map(|n| clamp_text(&n, 200));
+            }
+            let kind = match tag.as_str() {
+                "input" => Some(
+                    attr_value(&node, "type")
+                        .unwrap_or_else(|| "text".to_string())
+                        .to_ascii_lowercase(),
+                ),
+                other => Some(other.to_string()),
+            };
+            fields.push(FieldRef {
+                id: String::new(),
+                name: attr_value(&node, "name"),
+                kind,
+                label,
+                required: attr_value(&node, "required").is_some(),
+                value: attr_value(&node, "value"),
+            });
+        }
+        for child in node.children.borrow().iter().rev() {
+            if matches!(&child.data, NodeData::Element { .. }) {
+                stack.push((child.clone(), inherited.clone()));
+            }
+        }
+    }
+
+    FormRef {
+        id: String::new(),
+        method: attr_value(form, "method").map(|m| m.to_ascii_lowercase()),
+        action: attr_value(form, "action"),
+        fields,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zorrow_dom::parse_html_document;
+
+    const FIXTURE: &str = r##"
+        <!DOCTYPE html>
+        <html>
+        <head><title>Docs Search</title></head>
+        <body>
+            <h1>Library</h1>
+            <p>Find documentation quickly.</p>
+            <nav><a href="/guide">Guide</a><a href="https://other.test/x">Other</a><a href="#top">Top</a></nav>
+            <img src="/logo.png" alt="Logo">
+            <form action="/search" method="post">
+                <label for="q">Query</label>
+                <input id="q" name="q" type="search" required value="">
+                <label>Name <input name="who"></label>
+                <select name="scope"><option>all</option></select>
+                <button type="submit">Search!</button>
+            </form>
+            <script>var x = 1;</script>
+        </body>
+        </html>
+    "##;
+
+    fn fixture_doc() -> Document {
+        parse_html_document(FIXTURE.as_bytes()).expect("parse fixture")
+    }
+
+    #[test]
+    fn semantic_snapshot_has_all_categories() {
+        let doc = fixture_doc();
+        let snap = build_semantic_snapshot("https://example.test/docs/", &doc, 1, 64 * 1024);
+        assert_eq!(snap.title.as_deref(), Some("Docs Search"));
+        assert_eq!(snap.stats.headings, 1);
+        assert_eq!(snap.headings[0].id, "h1");
+        assert_eq!(snap.headings[0].text, "Library");
+        // href="#top" skipped; relative link resolved against base.
+        assert_eq!(snap.stats.links, 2);
+        assert_eq!(snap.links[0].href, "https://example.test/guide");
+        assert_eq!(snap.links[0].text, "Guide");
+        assert_eq!(snap.links[1].href, "https://other.test/x");
+        assert_eq!(snap.images.len(), 1);
+        assert_eq!(
+            snap.images[0].src.as_deref(),
+            Some("https://example.test/logo.png")
+        );
+        assert_eq!(snap.images[0].alt.as_deref(), Some("Logo"));
+    }
+
+    #[test]
+    fn forms_get_fields_and_labels() {
+        let doc = fixture_doc();
+        let snap = build_semantic_snapshot("https://example.test/docs/", &doc, 1, 64 * 1024);
+        assert_eq!(snap.stats.forms, 1);
+        let form = &snap.forms[0];
+        assert_eq!(form.id, "f1");
+        assert_eq!(form.method.as_deref(), Some("post"));
+        assert_eq!(form.action.as_deref(), Some("/search"));
+        assert_eq!(form.fields.len(), 3);
+        // label[for] association
+        let q = &form.fields[0];
+        assert_eq!(q.id, "f1n1");
+        assert_eq!(q.name.as_deref(), Some("q"));
+        assert_eq!(q.kind.as_deref(), Some("search"));
+        assert_eq!(q.label.as_deref(), Some("Query"));
+        assert!(q.required);
+        // wrapping label association
+        let who = &form.fields[1];
+        assert_eq!(who.name.as_deref(), Some("who"));
+        assert_eq!(who.label.as_deref(), Some("Name"));
+        // select
+        assert_eq!(form.fields[2].kind.as_deref(), Some("select"));
+    }
+
+    #[test]
+    fn submit_buttons_are_controls() {
+        let doc = fixture_doc();
+        let snap = build_semantic_snapshot("https://example.test/docs/", &doc, 1, 64 * 1024);
+        let submit = snap
+            .controls
+            .iter()
+            .find(|c| c.name.as_deref() == Some("Search!"));
+        assert!(submit.is_some(), "controls: {:?}", snap.controls);
+        assert_eq!(submit.unwrap().role, "button");
+    }
+
+    #[test]
+    fn script_never_reaches_text() {
+        let doc = fixture_doc();
+        let snap = build_semantic_snapshot("https://example.test/docs/", &doc, 1, 64 * 1024);
+        let text = snap.text.expect("text present");
+        assert!(text.contains("Find documentation quickly."));
+        assert!(!text.contains("var x"));
+    }
+
+    #[test]
+    fn dom_outline_respects_node_and_depth_budgets() {
+        let doc = parse_html_document(
+            b"<body><div><p>one</p><div><p>two</p><div><p>three</p></div></div></div></body>",
+        )
+        .expect("parse");
+        let outline = build_dom_outline("https://example.test/", &doc, 1, 100, Some(1));
+        assert!(outline.nodes.len() < 5, "{:?}", outline.nodes);
+        assert!(outline.nodes.iter().all(|n| n.depth <= 1));
+        let outline_all = build_dom_outline("https://example.test/", &doc, 1, 100, None);
+        assert!(outline_all.nodes.len() >= 6);
+        // Budget by nodes
+        let tiny = build_dom_outline("https://example.test/", &doc, 1, 2, None);
+        assert_eq!(tiny.nodes.len(), 2);
+        assert_eq!(tiny.nodes[0].id, "e1");
+    }
+
+    #[test]
+    fn ref_ids_are_stable_and_prefixed() {
+        let doc = fixture_doc();
+        let snap = build_semantic_snapshot("https://example.test/", &doc, 1, 64 * 1024);
+        assert_eq!(snap.links[0].id, "l1");
+        assert_eq!(snap.images[0].id, "i1");
+        assert_eq!(snap.forms[0].id, "f1");
+        assert_eq!(snap.forms[0].fields[0].id, "f1n1");
+    }
+}

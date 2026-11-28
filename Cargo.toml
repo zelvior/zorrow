@@ -1,0 +1,57 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/zorrow-core",
+    "crates/zorrow-protocol",
+    "crates/zorrow-dom",
+    "crates/zorrow-engine-api",
+    "crates/zorrow-backend-text",
+    "crates/zorrow-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/zelvior/zorrow"
+
+[workspace.dependencies]
+# Internal crates
+zorrow-core = { version = "0.1.0", path = "crates/zorrow-core" }
+zorrow-protocol = { version = "0.1.0", path = "crates/zorrow-protocol" }
+zorrow-dom = { version = "0.1.0", path = "crates/zorrow-dom" }
+zorrow-engine-api = { version = "0.1.0", path = "crates/zorrow-engine-api" }
+zorrow-backend-text = { version = "0.1.0", path = "crates/zorrow-backend-text" }
+
+# Core
+thiserror = "2.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# HTML engine
+html5ever = "0.40"
+markup5ever = "0.40"
+tendril = "0.5"
+
+# Networking
+ureq = { version = "2.12", default-features = false, features = ["tls"] }
+url = "2.5"
+
+# CLI
+clap = { version = "4.5", features = ["derive"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+# Zorrow philosophy: maximum useful capability per megabyte and per CPU cycle.
+# These flags trade compile time for a small, self-contained release binary.
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

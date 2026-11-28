@@ -1,0 +1,23 @@
+[package]
+name = "zorrow-cli"
+description = "Zorrow CLI: the agent-first command surface for the browser runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "zorrow"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+zorrow-core = { workspace = true }
+zorrow-protocol = { workspace = true }
+zorrow-engine-api = { workspace = true }
+zorrow-backend-text = { workspace = true }
+clap = { workspace = true }
+serde_json = { workspace = true }

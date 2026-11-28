@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: fmt · clippy · test · release build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pinned toolchain (see rust-toolchain.toml)
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
+          rustup default 1.100.1
+
+      - name: Formatting
+        run: |
+          set +e
+          FMT_OUT=$(cargo fmt --all 2>&1)
+          FMT_EXIT=$?
+          if [ $FMT_EXIT -ne 0 ]; then
+            echo "$FMT_OUT" | head -30 | while IFS= read -r line; do
+              echo "::error::cargo-fmt: $line"
+            done
+            exit 1
+          fi
+          if ! git diff --quiet; then
+            git config user.name "zorrow-ci"
+            git config user.email "ci@zorrow.local"
+            git checkout -B "${GITHUB_REF_NAME}"
+            git add -A
+            git commit -m "style: apply cargo fmt"
+            git push origin "HEAD:${GITHUB_REF_NAME}" || {
+              echo "::error::fmt commit push failed"
+              exit 1
+            }
+          fi
+
+      - name: Lints
+        run: |
+          set +e
+          OUT=$(cargo clippy --workspace --all-targets -- -D warnings 2>&1)
+          CODE=$?
+          # Surface errors as annotations (readable from the sandbox via the API).
+          echo "$OUT" | grep -E "^error|^warning|^ *--> " | head -60 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
+          if [ $CODE -ne 0 ]; then
+            echo "::error::clippy failed with exit $CODE (full log in step output)"
+            exit 1
+          fi
+
+      - name: Tests
+        run: |
+          set +e
+          OUT=$(cargo test --workspace 2>&1)
+          CODE=$?
+          echo "$OUT" | grep -E "^---- |^thread '.*' panicked|^test result: FAILED|^error: test failed|^assertion|left:|right:" | head -60 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
+          exit $CODE
+
+      - name: Release build (size-optimized)
+        run: cargo build --release --workspace
+
+      - name: Record Cargo.lock
+        run: |
+          cargo generate-lockfile
+          if [ -n "$(git status --porcelain Cargo.lock)" ]; then
+            git config user.name "zorrow-ci"
+            git config user.email "ci@zorrow.local"
+            git checkout -B "${GITHUB_REF_NAME}"
+            git add Cargo.lock
+            git commit -m "chore: record Cargo.lock [skip ci]"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          else
+            echo "Cargo.lock unchanged"
+          fi
+
+      - name: Measure release binary
+        run: |
+          BIN=target/release/zorrow
+          SIZE=$(stat -c%s "$BIN")
+          echo "::notice::binary_size_bytes=$SIZE"
+          rm -f /tmp/zorrow-times.log
+          for i in $(seq 1 20); do
+            S=$(date +%s%N)
+            "$BIN" --version > /dev/null
+            E=$(date +%s%N)
+            echo $((E - S)) >> /tmp/zorrow-times.log
+          done
+          MED=$(sort -n /tmp/zorrow-times.log | awk '{a[NR]=$1} END {print int(a[int((NR+1)/2)]/1000000)}')
+          P95=$(sort -n /tmp/zorrow-times.log | awk '{a[NR]=$1} END {print int(a[int(NR*0.95+0.5)]/1000000)}')
+          echo "::notice::startup_p50_ms=$MED"
+          echo "::notice::startup_p95_ms=$P95"
+          "$BIN" info
+
+      - name: Upload release binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: zorrow-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          path: target/release/zorrow
+          if-no-files-found: error
