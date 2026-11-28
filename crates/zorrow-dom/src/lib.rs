@@ -66,11 +66,35 @@ pub enum NodeData {
 
 /// One DOM node. Parents are weak references so trees can be dropped
 /// without reference cycles.
-#[derive(Debug)]
 pub struct Node {
     pub parent: Cell<Option<Weak<Node>>>,
     pub children: RefCell<Vec<Handle>>,
     pub data: NodeData,
+}
+
+impl std::fmt::Debug for Node {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.data {
+            NodeData::Element { name, .. } => {
+                f.debug_struct(&format!("element {}", name.local))
+                    .field("children", &self.children.borrow().len())
+                    .finish()
+            }
+            other => {
+                let kind = match other {
+                    NodeData::Document => "document",
+                    NodeData::Doctype { .. } => "doctype",
+                    NodeData::Text { .. } => "text",
+                    NodeData::Comment { .. } => "comment",
+                    NodeData::ProcessingInstruction { .. } => "processing-instruction",
+                    NodeData::Element { .. } => unreachable!(),
+                };
+                f.debug_struct(kind)
+                    .field("children", &self.children.borrow().len())
+                    .finish()
+            }
+        }
+    }
 }
 
 impl Node {
