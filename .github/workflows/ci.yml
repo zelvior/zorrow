@@ -26,14 +26,25 @@ jobs:
 
       - name: Formatting
         run: |
-          cargo fmt --all
+          set +e
+          FMT_OUT=$(cargo fmt --all 2>&1)
+          FMT_EXIT=$?
+          if [ $FMT_EXIT -ne 0 ]; then
+            echo "$FMT_OUT" | head -30 | while IFS= read -r line; do
+              echo "::error::cargo-fmt: $line"
+            done
+            exit 1
+          fi
           if ! git diff --quiet; then
             git config user.name "zorrow-ci"
             git config user.email "ci@zorrow.local"
+            git checkout -B "${GITHUB_REF_NAME}"
             git add -A
-            git commit -m "style: apply cargo fmt [skip ci]"
-            git push
-            echo "Formatting drift detected: fmt commit pushed; this run continues on equivalent code."
+            git commit -m "style: apply cargo fmt"
+            git push origin "HEAD:${GITHUB_REF_NAME}" || {
+              echo "::error::fmt commit push failed"
+              exit 1
+            }
           fi
 
       - name: Lints
