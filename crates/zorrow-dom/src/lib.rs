@@ -323,7 +323,7 @@ impl TreeSink for Document {
             let previous_parent = child.parent.replace(Some(Rc::downgrade(new_parent)));
             assert!(Rc::ptr_eq(
                 node,
-                previous_parent
+                &previous_parent
                     .as_ref()
                     .and_then(Weak::upgrade)
                     .expect("dangling weak parent reference")
