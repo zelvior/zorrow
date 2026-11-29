@@ -294,9 +294,7 @@ impl BrowserContext {
         // Update local state if navigation occurred (click, navigate actions)
         if matches!(
             action,
-            Action::Click { .. }
-                | Action::DoubleClick { .. }
-                | Action::Navigate { .. }
+            Action::Click { .. } | Action::DoubleClick { .. } | Action::Navigate { .. }
         ) {
             if let Some(detail) = &result.detail {
                 // Try to extract URL from detail (format: "clicked ref_id -> url" or "navigated to url")
