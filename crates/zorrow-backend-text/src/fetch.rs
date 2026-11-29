@@ -448,7 +448,9 @@ impl EngineAdapter for TextBackend {
                     "document.title" => {
                         if let PageContent::Html { html, .. } = &state.content {
                             if let Ok(doc) = parse_html_document(html.as_bytes()) {
-                                if let Some(title_elem) = zorrow_dom::find_element_by_tag(&doc.document, "title") {
+                                if let Some(title_elem) =
+                                    zorrow_dom::find_element_by_tag(&doc.document, "title")
+                                {
                                     serde_json::Value::String(zorrow_dom::element_text(&title_elem))
                                 } else {
                                     serde_json::Value::Null
@@ -463,7 +465,10 @@ impl EngineAdapter for TextBackend {
                     "document.body.innerText" | "document.body.textContent" => {
                         if let PageContent::Html { html, .. } = &state.content {
                             if let Ok(doc) = parse_html_document(html.as_bytes()) {
-                                serde_json::Value::String(zorrow_dom::extract_text(&doc.document, 64 * 1024))
+                                serde_json::Value::String(zorrow_dom::extract_text(
+                                    &doc.document,
+                                    64 * 1024,
+                                ))
                             } else {
                                 serde_json::Value::String(String::new())
                             }
@@ -492,17 +497,24 @@ impl EngineAdapter for TextBackend {
                     ref_id: None,
                 })
             }
-            Action::Fill { ref_id, text }
-            | Action::Type { ref_id, text } => {
+            Action::Fill { ref_id, text } | Action::Type { ref_id, text } => {
                 // No real form interaction without JS, but we can at least
                 // tell the agent the form element exists and what was "filled"
                 let state = self.page(page)?;
                 if let Some(snap) = state.prev_snapshot.as_ref() {
-                    if let Some(field) = snap.forms.iter().flat_map(|f| &f.fields).find(|f| f.id == *ref_id) {
+                    if let Some(field) = snap
+                        .forms
+                        .iter()
+                        .flat_map(|f| &f.fields)
+                        .find(|f| f.id == *ref_id)
+                    {
                         return Ok(ActionResult {
                             ok: true,
                             verification: Verification::Performed,
-                            detail: Some(format!("filled {} with \"{}\" (simulated — no actual form submission)", field.id, text)),
+                            detail: Some(format!(
+                                "filled {} with \"{}\" (simulated — no actual form submission)",
+                                field.id, text
+                            )),
                             ref_id: Some(ref_id.clone()),
                         });
                     }
@@ -531,7 +543,10 @@ impl EngineAdapter for TextBackend {
                             return Ok(ActionResult {
                                 ok: true,
                                 verification: Verification::Verified,
-                                detail: Some(format!("submitted {} -> {} (simulated GET)", ref_id, target)),
+                                detail: Some(format!(
+                                    "submitted {} -> {} (simulated GET)",
+                                    ref_id, target
+                                )),
                                 ref_id: Some(ref_id.clone()),
                             });
                         }
