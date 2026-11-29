@@ -92,6 +92,18 @@ exists today:
 | Sessions, cookies, storage | — | ✅ cookies + IndexedDB default; disk persistence wired (`RuntimeConfig.storage_path` → `cookies.json` + `indexeddb.json`), restored on startup, flushed via `context.persist` |
 | Legacy targets (i386, Win7/XP, ARMv7) | — | 🚧 i686-linux-gnu check added to CI; Win7/XP require QuickJS-NG path |
 
+## Zorrow at a Glance
+
+| Metric | Value | Notes |
+|---|---|---|
+| **Binary size** | **~2.5 MiB** | linux x86_64, release, stripped |
+| **Startup latency (p50)** | **~2 ms** | CI-measured, cold start |
+| **Arch support** | i686, x86_64 | 32-bit and 64-bit Linux |
+| **RAM (idle)** | **< 10 MiB** | Text backend, single context |
+| **Observation budget** | Configurable | `max_bytes` / `max_nodes` / `max_depth` |
+| **Dependencies (text backend)** | **Zero external** | No Chromium, no X11, no GPU |
+| **License** | GPL-3.0-or-later | Open source, no telemetry |
+
 ## Quick start
 
 ```bash
@@ -160,7 +172,9 @@ SDK wrappers in `sdks/`.
 **No, not yet (honest capability reporting, not silent degradation):**
 - JavaScript execution (QuickJS-NG bridge trait is ready; engine not linked)
 - CSS parsing / layout / visual rendering
-- Screenshots
+- **Screenshots** — ❌ Text backend has no rendering. CDP backend (Chromium) supports screenshots.
+- **Live screencast** — ❌ Not supported by any backend yet. Would require continuous rendering + streaming (CDP or webview).
+- **PDF export** — ❌ Not supported by text backend. CDP backend can print-to-PDF via Chromium.
 - Form interaction in the text backend (actions return `unsupported` honestly)
 
 The CDP backend (drive an installed Chromium) and webview backend (OS
