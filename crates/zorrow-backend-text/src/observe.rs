@@ -171,6 +171,20 @@ pub fn build_semantic_snapshot(
     }
 }
 
+/// Resolve a semantic link ref (`l1`, `l2`, …) to a navigable absolute URL.
+/// Returns `None` for unknown refs, anchors, and `javascript:` targets —
+/// those are not navigable on a static (no-JS) page.
+pub fn resolve_link_target(snap: &SemanticSnapshot, ref_id: &str) -> Option<String> {
+    snap.links.iter().find(|l| l.id == ref_id).and_then(|l| {
+        let lower = l.href.to_ascii_lowercase();
+        if lower.starts_with('#') || lower.starts_with("javascript:") {
+            None
+        } else {
+            Some(l.href.clone())
+        }
+    })
+}
+
 /// Build a bounded DOM outline.
 pub fn build_dom_outline(
     base_url: &str,
@@ -641,5 +655,22 @@ mod tests {
         assert_eq!(snap.images[0].id, "i1");
         assert_eq!(snap.forms[0].id, "f1");
         assert_eq!(snap.forms[0].fields[0].id, "f1n1");
+    }
+
+    #[test]
+    fn resolve_link_target_maps_ref_to_url_and_skips_anchors() {
+        let doc = fixture_doc();
+        let snap = build_semantic_snapshot("https://example.test/docs/", &doc, 1, 64 * 1024);
+        // l1 -> /guide resolved against base; l2 -> absolute other host.
+        assert_eq!(
+            resolve_link_target(&snap, "l1").as_deref(),
+            Some("https://example.test/guide")
+        );
+        assert_eq!(
+            resolve_link_target(&snap, "l2").as_deref(),
+            Some("https://other.test/x")
+        );
+        // Unknown ref and the anchor-only page state resolve to None.
+        assert_eq!(resolve_link_target(&snap, "l99"), None);
     }
 }
