@@ -7,7 +7,7 @@
 //! - `page.open`      {url} → PageId
 //! - `page.observe`   {page, mode, max_bytes?, max_nodes?, max_depth?} → Observation
 //! - `page.close`     {page} → null
-//! - `page.currentUrl` {page} → String
+//! - `page.currentUrl` {page} → String (alias: `page.current_url`)
 //! - `page.navigate`  {page, url} → NavigationOutcome
 //! - `page.execute`   {page, action} → ActionResult
 //!
@@ -89,7 +89,7 @@ fn dispatch<B: EngineAdapter>(
             backend.close_page(zorrow_engine_api::PageId(page))?;
             Ok(Value::Null)
         }
-        "page.currentUrl" => {
+        "page.currentUrl" | "page.current_url" => {
             let page = params_require(params, "page")?
                 .as_u64()
                 .ok_or_else(|| ZorrowError::Config("page must be an integer".into()))?;
