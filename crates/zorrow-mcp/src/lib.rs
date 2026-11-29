@@ -714,7 +714,10 @@ mod tests {
         assert!(json.get("serverInfo").is_some(), "must be camelCase");
         assert!(json.get("capabilities").is_some());
         // Capabilities must be objects, not booleans (spec requirement).
-        assert_eq!(json["capabilities"]["tools"], Value::Object(serde_json::Map::new()));
+        assert_eq!(
+            json["capabilities"]["tools"],
+            Value::Object(serde_json::Map::new())
+        );
     }
 
     #[test]
@@ -725,6 +728,9 @@ mod tests {
             input_schema: Value::Object(serde_json::Map::new()),
         };
         let json = serde_json::to_value(&tool).expect("serialize");
-        assert!(json.get("inputSchema").is_some(), "input_schema must be inputSchema");
+        assert!(
+            json.get("inputSchema").is_some(),
+            "input_schema must be inputSchema"
+        );
     }
 }
