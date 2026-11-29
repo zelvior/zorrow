@@ -24,6 +24,8 @@ pub mod observation;
 pub use action::{Action, ActionResult, Verification};
 pub use jsonrpc::{JsonRpcError, JsonRpcRequest, JsonRpcResponse, JsonRpcVersion};
 pub use observation::{
-    ControlRef, DomNode, DomOutline, ElementRef, FieldRef, FormRef, HeadingRef, ImageRef, LinkRef,
-    Observation, ObservationMode, SemanticSnapshot, SnapshotStats, Support, TextObservation,
+    A11yNode, AccessibilityObservation, ControlRef, DiffKind, DiffLine, DiffObservation, DomNode,
+    DomOutline, ElementRef, FieldRef, FormRef, HeadingRef, ImageRef, LinkRef, NetworkObservation,
+    Observation, ObservationMode, ResourceSummary, SemanticSnapshot, SnapshotStats, Support,
+    TextObservation,
 };

@@ -8,13 +8,18 @@
 //!
 //! SPDX-License-Identifier: GPL-3.0-or-later
 
+use std::io::Write;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use zorrow_backend_text::TextBackend;
 use zorrow_core::{PlatformInfo, RuntimeConfig, ZResult, ZorrowError};
 use zorrow_engine_api::{EngineAdapter, SnapshotRequest};
-use zorrow_protocol::{Observation, ObservationMode};
+use zorrow_protocol::{
+    JsonRpcError, JsonRpcRequest, JsonRpcResponse, JsonRpcVersion, Observation, ObservationMode,
+};
+
+mod server;
 
 /// Zorrow — The Agent Browser Runtime.
 ///
@@ -69,7 +74,7 @@ enum Command {
     Snapshot {
         /// URL to observe (http/https).
         url: String,
-        /// Observation mode: semantic | dom | text.
+        /// Observation mode: semantic | dom | text | accessibility | network | diff.
         #[arg(long, value_enum, default_value_t = ModeArg::Semantic)]
         mode: ModeArg,
         /// Byte budget for text/preview fields.
@@ -91,6 +96,10 @@ enum Command {
         #[arg(long)]
         user_agent: Option<String>,
     },
+    /// Serve JSON-RPC 2.0 over stdio (one request per line).
+    Serve,
+    /// Start the MCP server for AI agent browser control.
+    Mcp,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -98,6 +107,9 @@ enum ModeArg {
     Semantic,
     Dom,
     Text,
+    Accessibility,
+    Network,
+    Diff,
 }
 
 impl ModeArg {
@@ -106,6 +118,9 @@ impl ModeArg {
             ModeArg::Semantic => ObservationMode::Semantic,
             ModeArg::Dom => ObservationMode::Dom,
             ModeArg::Text => ObservationMode::Text,
+            ModeArg::Accessibility => ObservationMode::Accessibility,
+            ModeArg::Network => ObservationMode::Network,
+            ModeArg::Diff => ObservationMode::Diff,
         }
     }
 }
@@ -269,6 +284,64 @@ fn run(cli: &Cli) -> ZResult<()> {
                 "{}",
                 serde_json::to_string(&observation).map_err(serde_err)?
             );
+            Ok(())
+        }
+
+        Command::Serve => {
+            let config = RuntimeConfig::default();
+            let mut backend = TextBackend::new(config)?;
+            let stdin = std::io::stdin();
+            let stdout = std::io::stdout();
+            let mut reader = stdin.lock();
+            let mut line = String::new();
+            use std::io::BufRead;
+            loop {
+                line.clear();
+                let n = reader.read_line(&mut line)?;
+                if n == 0 {
+                    break;
+                }
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                let request: JsonRpcRequest = match serde_json::from_str(trimmed) {
+                    Ok(req) => req,
+                    Err(err) => {
+                        println!(
+                            "{}",
+                            serde_json::to_string(&JsonRpcResponse {
+                                jsonrpc: JsonRpcVersion,
+                                id: None,
+                                result: None,
+                                error: Some(JsonRpcError {
+                                    code: zorrow_protocol::jsonrpc::codes::PARSE_ERROR,
+                                    message: format!("parse error: {err}"),
+                                    data: None,
+                                }),
+                            })
+                            .map_err(serde_err)?
+                        );
+                        continue;
+                    }
+                };
+                let response = server::handle_request(&mut backend, &request)?;
+                let mut writer = stdout.lock();
+                println!("{}", serde_json::to_string(&response).map_err(serde_err)?);
+                writer.flush()?;
+            }
+            Ok(())
+        }
+
+        Command::Mcp => {
+            let runtime = zorrow_mcp::text_runtime()?;
+            let server = zorrow_mcp::McpServer::new(runtime);
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| ZorrowError::Network(format!("tokio builder: {e}")))?
+                .block_on(server.run_stdio())
+                .map_err(|e| ZorrowError::Network(format!("mcp server: {e}")))?;
             Ok(())
         }
     }

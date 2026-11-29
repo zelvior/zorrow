@@ -184,6 +184,79 @@ pub struct DomOutline {
     pub nodes: Vec<DomNode>,
 }
 
+/// Accessibility observation: interactive and labeled elements with their
+/// ARIA roles, for agents that need a role-aware view of the page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccessibilityObservation {
+    pub url: String,
+    pub revision: u32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub nodes: Vec<A11yNode>,
+}
+
+/// One accessibility node: an element and its ARIA role/name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct A11yNode {
+    pub ref_id: String,
+    pub role: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub interactive: bool,
+}
+
+/// Network observation: per-resource summary of what the page fetched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NetworkObservation {
+    pub url: String,
+    pub revision: u32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub resources: Vec<ResourceSummary>,
+    pub total_bytes: u64,
+}
+
+/// Summary of one fetched resource.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResourceSummary {
+    pub url: String,
+    pub status: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content_type: Option<String>,
+    pub bytes: u64,
+}
+
+/// Diff observation: what changed between two document revisions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffObservation {
+    pub url: String,
+    pub from_revision: u32,
+    pub to_revision: u32,
+    /// Count of semantic-category items that appeared/disappeared/changed.
+    pub added: usize,
+    pub removed: usize,
+    pub changed: usize,
+    /// Bounded, human/agent-readable diff lines (e.g. "+ <a href=/x> …").
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<DiffLine>,
+}
+
+/// One line of a diff.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiffKind {
+    Added,
+    Removed,
+    Changed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffLine {
+    #[serde(rename = "kind")]
+    pub change: DiffKind,
+    pub text: String,
+}
+
 /// Any observation payload. The serde tag doubles as the mode marker.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case")]
@@ -191,6 +264,9 @@ pub enum Observation {
     Semantic(SemanticSnapshot),
     Dom(DomOutline),
     Text(TextObservation),
+    Accessibility(AccessibilityObservation),
+    Network(NetworkObservation),
+    Diff(DiffObservation),
 }
 
 impl ObservationMode {
@@ -216,6 +292,9 @@ impl Observation {
             Observation::Semantic(_) => ObservationMode::Semantic,
             Observation::Dom(_) => ObservationMode::Dom,
             Observation::Text(_) => ObservationMode::Text,
+            Observation::Accessibility(_) => ObservationMode::Accessibility,
+            Observation::Network(_) => ObservationMode::Network,
+            Observation::Diff(_) => ObservationMode::Diff,
         }
     }
 }

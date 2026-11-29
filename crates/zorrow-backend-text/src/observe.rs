@@ -14,8 +14,9 @@ use zorrow_dom::{
     walk_elements, Document, Handle, NodeData,
 };
 use zorrow_protocol::{
-    ControlRef, DomNode, DomOutline, FieldRef, FormRef, HeadingRef, ImageRef, LinkRef,
-    SemanticSnapshot, SnapshotStats, TextObservation,
+    A11yNode, AccessibilityObservation, ControlRef, DiffKind, DiffLine, DiffObservation, DomNode,
+    DomOutline, FieldRef, FormRef, HeadingRef, ImageRef, LinkRef, NetworkObservation,
+    ResourceSummary, SemanticSnapshot, SnapshotStats, TextObservation,
 };
 
 /// Build the semantic snapshot of a parsed document.
@@ -321,6 +322,200 @@ fn build_form(form: &Handle) -> FormRef {
         method: attr_value(form, "method").map(|m| m.to_ascii_lowercase()),
         action: attr_value(form, "action"),
         fields,
+    }
+}
+
+/// Build an accessibility observation from a parsed document.
+pub fn build_accessibility_observation(
+    base_url: &str,
+    doc: &Document,
+    revision: u32,
+) -> AccessibilityObservation {
+    let root = find_element_by_tag(&doc.document, "body").unwrap_or_else(|| doc.document.clone());
+    let mut nodes: Vec<A11yNode> = Vec::new();
+    walk_elements(&root, |node, _depth| {
+        let tag = element_tag(node).unwrap_or_default();
+        if SKIPPED_TAGS.contains(&tag.as_str()) {
+            return true;
+        }
+        // Skip elements with no role, aria label, or semantic meaning
+        let has_aria_label = attr_value(node, "aria-label").is_some();
+        let has_title = attr_value(node, "title").is_some();
+        let role = attr_value(node, "role")
+            .map(|r| r.to_ascii_lowercase())
+            .unwrap_or_else(|| default_role_for_tag(&tag, node));
+        if role.is_empty() && !has_aria_label && !has_title {
+            // Only include interactive tags or elements with explicit attributes
+            if !matches!(
+                tag.as_str(),
+                "a" | "button" | "input" | "select" | "textarea"
+            ) {
+                return true;
+            }
+        }
+        let name = attr_value(node, "aria-label")
+            .or_else(|| attr_value(node, "title"))
+            .map(|n| clamp_text(&truncate_bytes(&n, 300), 200));
+        let description =
+            attr_value(node, "aria-describedby").map(|d| clamp_text(&truncate_bytes(&d, 500), 200));
+        let interactive = is_interactive_node(node);
+        nodes.push(A11yNode {
+            ref_id: format!("a{}", nodes.len() + 1),
+            role: if role.is_empty() {
+                "generic".to_string()
+            } else {
+                role
+            },
+            name,
+            description,
+            interactive,
+        });
+        true
+    });
+    AccessibilityObservation {
+        url: base_url.to_string(),
+        revision,
+        nodes,
+    }
+}
+
+fn default_role_for_tag(tag: &str, node: &Handle) -> String {
+    match tag {
+        "a" => "link".to_string(),
+        "button" => "button".to_string(),
+        "img" => "img".to_string(),
+        "form" => "form".to_string(),
+        "main" => "main".to_string(),
+        "nav" => "navigation".to_string(),
+        "header" => "banner".to_string(),
+        "footer" => "contentinfo".to_string(),
+        "section" => "region".to_string(),
+        "article" => "article".to_string(),
+        "aside" => "complementary".to_string(),
+        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => "heading".to_string(),
+        "ul" | "ol" => "list".to_string(),
+        "li" => "listitem".to_string(),
+        "table" => "table".to_string(),
+        "tr" => "row".to_string(),
+        "th" => "columnheader".to_string(),
+        "td" => "cell".to_string(),
+        "details" => "group".to_string(),
+        "summary" => "button".to_string(),
+        "fieldset" => "group".to_string(),
+        "select" => "combobox".to_string(),
+        "textarea" => "textbox".to_string(),
+        "input" => {
+            let input_type = attr_value(node, "type")
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            match input_type.as_str() {
+                "checkbox" => "checkbox".to_string(),
+                "radio" => "radio".to_string(),
+                "range" => "slider".to_string(),
+                "submit" | "reset" | "button" | "image" => "button".to_string(),
+                _ => "textbox".to_string(),
+            }
+        }
+        _ => "".to_string(),
+    }
+}
+
+fn is_interactive_node(node: &Handle) -> bool {
+    if let Some(tabindex) = attr_value(node, "tabindex") {
+        if tabindex != "-1" && tabindex.parse::<i32>().unwrap_or(0) >= 0 {
+            return true;
+        }
+    }
+    false
+}
+
+/// Build a network observation from page fetch metadata.
+pub fn build_network_observation(
+    base_url: &str,
+    revision: u32,
+    resources: Vec<ResourceSummary>,
+) -> NetworkObservation {
+    let total_bytes: u64 = resources.iter().map(|r| r.bytes).sum();
+    NetworkObservation {
+        url: base_url.to_string(),
+        revision,
+        resources,
+        total_bytes,
+    }
+}
+
+/// Build a diff observation comparing two semantic snapshots.
+pub fn build_diff_observation(
+    base_url: &str,
+    from_revision: u32,
+    to_revision: u32,
+    from: &SemanticSnapshot,
+    to: &SemanticSnapshot,
+    max_lines: usize,
+) -> DiffObservation {
+    use std::collections::HashSet;
+    let from_headings: HashSet<&str> = from.headings.iter().map(|h| h.text.as_str()).collect();
+    let to_headings: HashSet<&str> = to.headings.iter().map(|h| h.text.as_str()).collect();
+    let from_links: HashSet<&str> = from.links.iter().map(|l| l.href.as_str()).collect();
+    let to_links: HashSet<&str> = to.links.iter().map(|l| l.href.as_str()).collect();
+    let from_images: HashSet<&str> = from
+        .images
+        .iter()
+        .filter_map(|i| i.src.as_deref())
+        .collect();
+    let to_images: HashSet<&str> = to.images.iter().filter_map(|i| i.src.as_deref()).collect();
+    let added_h = to_headings.difference(&from_headings).count();
+    let removed_h = from_headings.difference(&to_headings).count();
+    let added_l = to_links.difference(&from_links).count();
+    let removed_l = from_links.difference(&to_links).count();
+    let added_i = to_images.difference(&from_images).count();
+    let removed_i = from_images.difference(&to_images).count();
+    let changed = 0;
+    let mut lines: Vec<DiffLine> = Vec::new();
+    // Added headings
+    for h in &to.headings {
+        if !from_headings.contains(h.text.as_str()) && lines.len() < max_lines {
+            lines.push(DiffLine {
+                change: DiffKind::Added,
+                text: format!("+ {}", h.text),
+            });
+        }
+    }
+    // Removed headings
+    for h in &from.headings {
+        if !to_headings.contains(h.text.as_str()) && lines.len() < max_lines {
+            lines.push(DiffLine {
+                change: DiffKind::Removed,
+                text: format!("- {}", h.text),
+            });
+        }
+    }
+    // Added links
+    for l in &to.links {
+        if !from_links.contains(l.href.as_str()) && lines.len() < max_lines {
+            lines.push(DiffLine {
+                change: DiffKind::Added,
+                text: format!("+ [{}]({})", l.text, l.href),
+            });
+        }
+    }
+    // Removed links
+    for l in &from.links {
+        if !to_links.contains(l.href.as_str()) && lines.len() < max_lines {
+            lines.push(DiffLine {
+                change: DiffKind::Removed,
+                text: format!("- [{}]({})", l.text, l.href),
+            });
+        }
+    }
+    DiffObservation {
+        url: base_url.to_string(),
+        from_revision,
+        to_revision,
+        added: added_h + added_l + added_i,
+        removed: removed_h + removed_l + removed_i,
+        changed,
+        lines,
     }
 }
 

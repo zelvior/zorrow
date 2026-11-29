@@ -1,0 +1,22 @@
+[package]
+name = "zorrow-backend-webview"
+description = "Zorrow webview backend: drive OS native webview (WebView2/WebKitGTK/WKWebView)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+zorrow-core = { workspace = true }
+zorrow-dom = { workspace = true }
+zorrow-engine-api = { workspace = true }
+zorrow-protocol = { workspace = true }
+zorrow-backend-text = { workspace = true }
+
+# Webview: cross-platform webview library
+# Feature flags select the platform backend at compile time.
+webview = "0.1"

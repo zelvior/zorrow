@@ -122,6 +122,7 @@ fn is_block_tag(tag: &str) -> bool {
             | "li"
             | "main"
             | "nav"
+            | "noscript"
             | "ol"
             | "option"
             | "p"
@@ -166,23 +167,35 @@ pub fn find_element_by_tag(root: &Handle, tag: &str) -> Option<Handle> {
 pub fn extract_text(root: &Handle, max_bytes: usize) -> String {
     let body = find_element_by_tag(root, "body").unwrap_or_else(|| root.clone());
 
-    // Document-order DFS over all node kinds. An empty string marks a
-    // block-element boundary (line break).
+    // Document-order traversal. Using a post-order/stack approach with exit boundaries
+    // ensures block elements properly separate text before and after.
     let mut pieces: Vec<String> = Vec::new();
-    let mut stack: Vec<Handle> = vec![body];
-    while let Some(node) = stack.pop() {
+    let mut stack: Vec<(Handle, bool)> = vec![(body, false)];
+    while let Some((node, exiting)) = stack.pop() {
+        if exiting {
+            let tag = element_tag(&node).unwrap_or_default();
+            if is_block_tag(&tag) {
+                pieces.push(String::new());
+            }
+            continue;
+        }
+
         match &node.data {
-            NodeData::Text { contents } => pieces.push(contents.borrow().to_string()),
+            NodeData::Text { contents } => {
+                pieces.push(contents.borrow().to_string());
+            }
             NodeData::Element { .. } => {
                 let tag = element_tag(&node).unwrap_or_default();
                 if SKIPPED_TAGS.contains(&tag.as_str()) {
                     continue;
                 }
                 if is_block_tag(&tag) {
-                    pieces.push(String::new()); // block boundary
+                    pieces.push(String::new());
                 }
+                // Push exit marker then children in reverse order
+                stack.push((node.clone(), true));
                 for child in node.children.borrow().iter().rev() {
-                    stack.push(child.clone());
+                    stack.push((child.clone(), false));
                 }
             }
             _ => {}

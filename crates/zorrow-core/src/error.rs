@@ -40,6 +40,10 @@ pub enum ZorrowError {
     /// Underlying I/O failure.
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
+
+    /// JSON serialization/deserialization failure.
+    #[error("json error: {0}")]
+    Json(#[from] serde_json::Error),
 }
 
 /// Convenient result alias used across Zorrow crates.

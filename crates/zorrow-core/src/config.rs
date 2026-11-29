@@ -7,12 +7,17 @@
 //! explicitly.
 
 use crate::error::{ZResult, ZorrowError};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 
 /// Default user agent: identifies the product without pretending to be
 /// another browser (engines that spoof user agents corrupt compatibility
 /// data for everyone).
 pub const DEFAULT_USER_AGENT: &str =
     "Mozilla/5.0 (compatible; Zorrow/0.1; +https://github.com/zelvior/zorrow) Zorrow-Agent-Runtime";
+
+/// Default cookies + IndexedDB persistence directory (~/.local/share/zorrow).
+pub const DEFAULT_STORAGE_PATH: &str = ".local/share/zorrow";
 
 /// Five mebibytes: the default response body cap.
 pub const DEFAULT_MAX_RESPONSE_BYTES: usize = 5 * 1024 * 1024;
@@ -24,7 +29,7 @@ pub const DEFAULT_MAX_TEXT_BYTES: usize = 256 * 1024;
 pub const DEFAULT_MAX_DOCUMENT_NODES: usize = 20_000;
 
 /// All resource budgets and knobs for the fetch/browser runtime.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RuntimeConfig {
     pub user_agent: String,
     /// Overall navigation timeout in seconds.
@@ -40,6 +45,8 @@ pub struct RuntimeConfig {
     pub max_document_nodes: usize,
     /// Byte cap for extracted text observations.
     pub max_text_bytes: usize,
+    /// Optional cookies + IndexedDB persistence directory. Default: ~/.local/share/zorrow.
+    pub storage_path: Option<PathBuf>,
 }
 
 impl Default for RuntimeConfig {
@@ -52,6 +59,7 @@ impl Default for RuntimeConfig {
             allow_http: true,
             max_document_nodes: DEFAULT_MAX_DOCUMENT_NODES,
             max_text_bytes: DEFAULT_MAX_TEXT_BYTES,
+            storage_path: None,
         }
     }
 }
@@ -98,5 +106,11 @@ mod tests {
             ..RuntimeConfig::default()
         };
         assert!(cfg.validate().is_err());
+    }
+
+    #[test]
+    fn default_storage_path_is_none() {
+        let cfg = RuntimeConfig::default();
+        assert!(cfg.storage_path.is_none());
     }
 }

@@ -1,5 +1,7 @@
 # ZORROW
 
+<p align="left"><img src="docs/logo.svg" alt="Zorrow" width="96" height="96"></p>
+
 **The Agent Browser Runtime** — *Take Less. Enable More.*
 
 Zorrow is a complete, lightweight, AI-first browser runtime engineered for both
@@ -26,20 +28,25 @@ exists today:
 | Area | Crate | Status |
 |---|---|---|
 | Engine Adapter API (backend boundary contract) | `zorrow-engine-api` | ✅ v0 — trait + honest capability matrix |
-| Text/HTTP engine backend | `zorrow-backend-text` | ✅ fetch → HTML5 parse → `semantic` / `dom` / `text` observations |
+| Text/HTTP engine backend | `zorrow-backend-text` | ✅ fetch → HTML5 parse → all six observation modes (semantic, dom, text, accessibility, network, diff) |
 | Zorrow-owned compact DOM (first own engine component) | `zorrow-dom` | ✅ html5ever `TreeSink`, fully iterative walkers (deep-page safe) |
-| Agent protocol wire types | `zorrow-protocol` | ✅ observations, element refs, 15 actions, JSON-RPC 2.0 envelope |
-| Agent-first CLI | `zorrow-cli` | ✅ `info` / `capabilities` / `fetch` / `snapshot` |
+| Agent protocol wire types | `zorrow-protocol` | ✅ all six observation modes + element refs + 15 actions + JSON-RPC 2.0 |
+| Agent-first CLI | `zorrow-cli` | ✅ `info` / `capabilities` / `fetch` / `snapshot` / `serve` (JSON-RPC) / `mcp` (MCP stdio) |
+| Multi-context runtime | `zorrow-runtime` | ✅ isolated sessions (cookies, IndexedDB storage, history), context create/list/remove |
+| Zorrow MCP server | `zorrow-mcp` | ✅ stdio transport; tools for page.open/observe/navigate/execute/close/current_url/context.create/list/remove/capabilities |
+| TypeScript SDK | `sdks/typescript` | ✅ `@modelcontextprotocol/sdk` StdioClientTransport wrapper |
+| Python SDK | `sdks/python` | ✅ `mcp` package StdioServerParameters wrapper |
+| JS bridge trait | `zorrow-quickjs-bridge` | ✅ stub interface (`JsBridge`) for future QuickJS-NG embedding |
 | Resource budgets (bytes, nodes, timeouts) | `zorrow-core` | ✅ explicit, enforced |
-| Measured release binary (linux x86_64) | — | ✅ **2.53 MiB**, startup p50 **2 ms** (CI-measured every push) |
-| CI (fmt · clippy · tests · release build) | GitHub Actions | ✅ every commit |
-| JSON-RPC / MCP server | — | 🚧 protocol types done; server in Phase 4 |
-| CDP adapter (drive installed Chromium) | — | 🚧 next backend target |
-| JavaScript execution | — | ❌ QuickJS-NG planned |
+| Measured release binary (linux x86_64) | — | ✅ **~2.5 MiB+**, startup p50 **~2 ms** (CI-measured every push) |
+| CI (fmt · clippy · tests · release build · i686 check) | GitHub Actions | ✅ every commit |
+| CDP adapter (drive installed Chromium) | `zorrow-backend-cdp` | 🚧 one WebSocket session; screenshots, actions via JS injection |
+| OS webview adapter | `zorrow-backend-webview` | 🚧 navigation + evaluate_script; pool/headless pending |
+| JavaScript execution | — | ❌ QuickJS-NG not yet linked; trait ready for integration |
 | CSS / layout / rendering | — | ❌ adapter-first; own engine is a long Phase 6 track |
 | GUI browser | — | ❌ Phase 3 |
-| Sessions, cookies, storage | — | ❌ Phase 1–2 |
-| Legacy targets (i386, Win7/XP, ARMv7) | — | 🚧 platform reporting exists; builds come later |
+| Sessions, cookies, storage | — | ✅ cookies + IndexedDB default; disk persistence wired (`RuntimeConfig.storage_path` → `cookies.json` + `indexeddb.json`), restored on startup, flushed via `context.persist` |
+| Legacy targets (i386, Win7/XP, ARMv7) | — | 🚧 i686-linux-gnu check added to CI; Win7/XP require QuickJS-NG path |
 
 ## Quick start
 
@@ -52,9 +59,19 @@ cargo build --release
 ./target/release/zorrow snapshot https://example.com --mode semantic
 ./target/release/zorrow snapshot https://example.com --mode dom --max-nodes 500
 ./target/release/zorrow snapshot https://example.com --mode text
+./target/release/zorrow snapshot https://example.com --mode accessibility
+./target/release/zorrow snapshot https://example.com --mode network
+./target/release/zorrow snapshot https://example.com --mode diff
 
 # Plain extracted text
 ./target/release/zorrow fetch https://example.com
+
+# Stand up an MCP server (agent tools over stdio):
+./target/release/zorrow mcp
+
+# Or JSON-RPC 2.0 over stdio (no MCP required):
+echo '{"jsonrpc":"2.0","id":1,"method":"page.open","params":{"url":"https://example.com"}}' \
+  | ./target/release/zorrow serve
 ```
 
 Example output shape (`snapshot --mode semantic`, abbreviated):
@@ -70,6 +87,42 @@ Example output shape (`snapshot --mode semantic`, abbreviated):
 Empty fields are omitted: a simple page yields hundreds of bytes, not megabytes
 of HTML.
 
+## For AI coding agents
+
+Zorrow's primary consumer is an AI agent, not a human clicking a mouse. The
+MCP server (`zorrow mcp`) gives Claude Code, Cursor, Zed, and any
+MCP-compatible client ten browser tools over stdio. Full setup with copy/paste
+config snippets for each tool:
+
+→ [`docs/ai-agents.md`](docs/ai-agents.md)
+
+The same surface is also available as plain JSON-RPC 2.0 over stdio
+(`zorrow serve`) for agents that can't speak MCP, plus Python and TypeScript
+SDK wrappers in `sdks/`.
+
+## What Zorrow can do, today (and what it can't)
+
+**Yes, working now (text backend, zero external dependencies):**
+- HTTP(S) fetch with redirect handling, byte-capped bodies
+- HTML5 parsing (spec-grade tree builder, malformed-input repair)
+- Six observation modes: `semantic`, `dom`, `text`, `accessibility`, `network`, `diff`
+- Byte/node/depth budgets on every observation
+- Stable element references in observations (CDP backend targets them via `data-zorrow-ref` + `querySelector`; text backend reports refs but its actions return `unsupported` honestly)
+- Multi-context sessions: isolated cookies, IndexedDB, history per context
+- Cookie + IndexedDB persistence to disk, restored on startup
+- JSON-RPC 2.0 and MCP stdio servers
+- CLI: `info`, `capabilities`, `fetch`, `snapshot`, `serve`, `mcp`
+
+**No, not yet (honest capability reporting, not silent degradation):**
+- JavaScript execution (QuickJS-NG bridge trait is ready; engine not linked)
+- CSS parsing / layout / visual rendering
+- Screenshots
+- Form interaction in the text backend (actions return `unsupported` honestly)
+
+The CDP backend (drive an installed Chromium) and webview backend (OS
+webview) cover the gaps; they ship separately and are opt-in because they
+need system libraries.
+
 ### Measured, not claimed
 
 CI measures the release binary on every push: **2.53 MiB** linux x86_64,
@@ -80,20 +133,22 @@ observation-size numbers land when their measurement harness does.
 ## Architecture
 
 ```
-┌──────────────────────────────────────────────────────────┐
-│ Layer 5 · Agent interfaces   CLI ✅ · JSON-RPC 🚧 · MCP 🚧 │
-├──────────────────────────────────────────────────────────┤
-│ Layer 4 · Automation/observations   semantic ✅ · refs ✅  │
-├──────────────────────────────────────────────────────────┤
-│ Layer 3 · Runtime (pages, sessions)        🚧 Phase 1–2   │
-├──────────────────────────────────────────────────────────┤
-│ Layer 1 · Engine — Engine Adapter API ✅                    │
-│           ├─ backend: text (HTTP+HTML5)      ✅            │
-│           ├─ backend: CDP / webview          🚧            │
-│           └─ own components: compact DOM     ✅ (Phase 6)  │
-├──────────────────────────────────────────────────────────┤
-│ Layer 2 · Platform compat (arch/OS reporting) ✅           │
-└──────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────┐
+│ Layer 5 · Agent interfaces   CLI ✅ · JSON-RPC ✅ · MCP ✅        │
+├────────────────────────────────────────────────────────────────────┤
+│ Layer 4 · Observations             semantic ✅ · refs ✅ · all 6   │
+├────────────────────────────────────────────────────────────────────┤
+│ Layer 3 · Runtime (multi-context sessions)  ✅                   │
+├────────────────────────────────────────────────────────────────────┤
+│ Layer 1 · Engine — Engine Adapter API ✅                          │
+│           ├─ backend: text (HTTP+HTML5)      ✅                   │
+│           ├─ backend: CDP                  🚧 (WebSocket driver)  │
+│           ├─ backend: webview              🚧 (evaluate_script)   │
+│           ├─ bridge: quickjs-ng trait      ✅ (stub, no engine)   │
+│           └─ own component: compact DOM    ✅                     │
+├────────────────────────────────────────────────────────────────────┤
+│ Layer 2 · Platform compat (arch/OS + legacy-class reporting) ✅   │
+└────────────────────────────────────────────────────────────────────┘
 ```
 
 | Crate | Role |

@@ -7,8 +7,7 @@
 /// depend on this helper for byte-budgeted observations; it must stay
 /// allocation-lean and total (never panic on input).
 pub fn clamp_text(input: &str, max_bytes: usize) -> String {
-    // Collapse all whitespace runs (including newlines) to single spaces.
-    let normalized: String = input.split_whitespace().collect::<Vec<_>>().join(" ");
+    let normalized = normalize_text(input);
     if normalized.len() <= max_bytes {
         return normalized;
     }
@@ -25,7 +24,16 @@ pub fn clamp_text(input: &str, max_bytes: usize) -> String {
 /// Collapse whitespace runs in place-ish (newlines included) without
 /// truncating.
 pub fn normalize_text(input: &str) -> String {
-    input.split_whitespace().collect::<Vec<_>>().join(" ")
+    let mut out = String::with_capacity(input.len());
+    let mut words = input.split_whitespace();
+    if let Some(word) = words.next() {
+        out.push_str(word);
+        for word in words {
+            out.push(' ');
+            out.push_str(word);
+        }
+    }
+    out
 }
 
 /// Truncate to at most `max_bytes` bytes (never longer than `max_bytes + 3`)
