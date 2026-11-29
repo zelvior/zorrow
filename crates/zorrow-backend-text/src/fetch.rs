@@ -38,8 +38,7 @@ pub struct PageState {
     pub bytes_received: usize,
     pub revision: u32,
     pub content: PageContent,
-    /// Last semantic snapshot for diff comparisons.
-    #[allow(dead_code)]
+    /// Last semantic snapshot, used for diff and link-target resolution.
     pub prev_snapshot: Option<zorrow_protocol::SemanticSnapshot>,
     /// Network resources fetched with this page load.
     pub network_resources: Vec<ResourceSummary>,
@@ -405,7 +404,40 @@ impl EngineAdapter for TextBackend {
         Ok(())
     }
 
-    fn execute(&mut self, _page: PageId, action: &Action) -> ZResult<ActionResult> {
-        Ok(ActionResult::unsupported(action, self.id()))
+    fn execute(&mut self, page: PageId, action: &Action) -> ZResult<ActionResult> {
+        match action {
+            Action::Navigate { url } => {
+                let outcome = self.navigate(page, url)?;
+                Ok(ActionResult {
+                    ok: true,
+                    verification: zorrow_protocol::Verification::Verified,
+                    detail: Some(format!(
+                        "navigated to {}",
+                        outcome.final_url.clone().unwrap_or_default()
+                    )),
+                    ref_id: None,
+                })
+            }
+            // A link click on a static page is just navigation to its resolved
+            // href. No JS required.
+            Action::Click { ref_id } | Action::DoubleClick { ref_id } => {
+                let state = self.page(page)?;
+                let Some(snap) = state.prev_snapshot.as_ref() else {
+                    return Ok(ActionResult::unsupported(action, self.id()));
+                };
+                let target = observe::resolve_link_target(snap, ref_id).ok_or_else(|| {
+                    ZorrowError::Config(format!("ref '{ref_id}' is not a navigable link"))
+                })?;
+                let outcome = self.navigate(page, &target)?;
+                let final_url = outcome.final_url.clone().unwrap_or(target);
+                Ok(ActionResult {
+                    ok: true,
+                    verification: zorrow_protocol::Verification::Verified,
+                    detail: Some(format!("clicked {ref_id} -> {final_url}")),
+                    ref_id: Some(ref_id.clone()),
+                })
+            }
+            _ => Ok(ActionResult::unsupported(action, self.id())),
+        }
     }
 }

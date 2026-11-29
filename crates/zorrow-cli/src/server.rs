@@ -165,6 +165,8 @@ mod tests {
     use super::*;
     use zorrow_backend_text::TextBackend;
     use zorrow_core::RuntimeConfig;
+    use zorrow_engine_api::{EngineAdapter, SnapshotRequest};
+    use zorrow_protocol::ObservationMode;
 
     #[test]
     fn unknown_method_returns_error() {
@@ -181,21 +183,52 @@ mod tests {
     }
 
     #[test]
-    fn execute_action_returns_unsupported_on_text_backend() {
+    fn navigate_action_via_execute_succeeds() {
         let mut backend = TextBackend::new(RuntimeConfig::default()).expect("backend");
+        let page = backend.open_page("https://example.com").unwrap();
+        // Populate prev_snapshot so link-clicks have a ref map to resolve against.
+        backend
+            .observe(
+                page,
+                &SnapshotRequest {
+                    mode: ObservationMode::Semantic,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
         let req = JsonRpcRequest {
             jsonrpc: JsonRpcVersion,
             id: Some(serde_json::json!(2)),
             method: "page.execute".into(),
             params: Some(serde_json::json!({
-                "page": 1,
+                "page": page.0,
+                "action": { "kind": "navigate", "url": "https://example.com" }
+            })),
+        };
+        let resp = handle_request(&mut backend, &req).expect("handle");
+        assert!(resp.result.as_ref().unwrap()["ok"].as_bool().unwrap());
+        assert_eq!(
+            resp.result.as_ref().unwrap()["verification"]
+                .as_str()
+                .unwrap(),
+            "verified"
+        );
+    }
+
+    #[test]
+    fn click_unsupported_before_open_or_observe() {
+        let mut backend = TextBackend::new(RuntimeConfig::default()).expect("backend");
+        let req = JsonRpcRequest {
+            jsonrpc: JsonRpcVersion,
+            id: Some(serde_json::json!(3)),
+            method: "page.execute".into(),
+            params: Some(serde_json::json!({
+                "page": 99,
                 "action": { "kind": "click", "ref_id": "l1" }
             })),
         };
         let resp = handle_request(&mut backend, &req).expect("handle");
-        assert!(resp.error.is_none());
-        let result = resp.result.expect("result");
-        assert_eq!(result["ok"], false);
-        assert_eq!(result["verification"], "unsupported");
+        // Page doesn't exist yet → config error, not an action failure.
+        assert!(resp.error.is_some());
     }
 }
