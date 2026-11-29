@@ -126,18 +126,16 @@ program rather than an MCP client. Both point at `zorrow mcp` by default:
 ```python
 from zorrow_sdk import ZorrowClient
 
-client = ZorrowClient()          # spawns `zorrow mcp`
-await client.connect()
-page = await client.page_open("https://example.com")
-obs  = await client.page_observe(page.id, mode="semantic")
+async with ZorrowClient() as client:
+    page = await client.page_open("https://example.com")
+    obs  = await client.page_observe(page.id, mode="semantic")
+    title = await client.evaluate_js(page.id, "document.title")
 ```
 
-> **On this 32-bit (i686) test machine the Python SDK cannot install:**
-> the host runs Python 3.6.9 (requires ≥3.10), and the `mcp` dependency is
-> not available on PyPI. Additionally, `cryptography` has no prebuilt i686
-> wheel and would require compiling from source. The TypeScript SDK works on
-> this host. On 32-bit, use the **TypeScript** SDK or drive `zorrow mcp` /
-> `zorrow serve` directly over JSON.
+> **On 32-bit (i686) Linux, the Python SDK takes a long time to install:**
+> it depends on `cryptography`, which has no prebuilt i686 wheel and must
+> be compiled from source (requires Rust and a C toolchain). Expect 5–15 minutes
+> for the first install. The TypeScript SDK is the faster alternative on this host.
 
 **TypeScript** (`sdks/typescript`):
 
@@ -147,6 +145,7 @@ import { zorrow } from '@zelvior/zorrow-sdk';
 await zorrow.connect();         // spawns `zorrow mcp`
 const page = await zorrow.pageOpen('https://example.com');
 const obs  = await zorrow.pageObserve(page.id, { mode: 'semantic' });
+const title = await zorrow.evaluateJs(page.id, 'document.title');
 ```
 
 ## JSON-RPC without MCP
@@ -176,3 +175,32 @@ multi-context tools (`context.*`) are MCP-only for now.
 - **No layout/rendering.** Text extraction uses block-level heuristics.
 
 Pick the backend your target content actually needs.
+
+## Tested capabilities (text backend on i686 Linux)
+
+| Feature | Status | Notes |
+|---|---|---|
+| `page.open` / `page.navigate` | ✅ Works | HTTP fetch + HTML5 parse |
+| `page.observe` semantic | ✅ Works | Headings, links, forms, controls, text |
+| `page.observe` dom | ✅ Works | Full DOM outline with depth |
+| `page.observe` text | ✅ Works | Plain text extraction |
+| `page.observe` accessibility | ✅ Works | Minimal (role/tag/name from HTML) |
+| `page.observe` network | ✅ Works | Resources, status, bytes, content-type |
+| `page.observe` diff | ⚠️ Needs prior snapshot | Returns "no previous snapshot" initially |
+| `page.execute` click | ⚠️ Unsupported | Text backend has no click simulation |
+| `page.execute` evaluate_js | ✅ Works | Limited to `document.title`, `location.href`, etc. |
+| `page.execute` fill / type | ⚠️ Unsupported | No form interaction in text backend |
+| `page.execute` scroll | ⚠️ Unsupported | No layout engine |
+| `page.current_url` | ✅ Works | Tracks URL after navigate |
+| `context.create` / `list` / `remove` | ✅ Works | Isolated cookie/storage sessions |
+| `context.capabilities` | ✅ Works | Honest capability matrix |
+| `context.persist` | ✅ Works | Cookies + IndexedDB to disk |
+| Screenshots | ❌ Not available | Requires CDP backend (Chromium) |
+| Full JavaScript | ❌ Not available | Requires CDP backend (Chromium) |
+
+## Minimal-dependency setup
+
+The text backend is the default and requires **zero external dependencies**.
+It runs on any platform with Rust (and Python/Node for the SDKs). No
+Chromium, no X11/Wayland, no display server. Perfect for CI, containers,
+and constrained hardware.
