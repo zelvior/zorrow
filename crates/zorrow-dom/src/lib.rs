@@ -353,16 +353,18 @@ fn try_append_to_text(target: &Handle, text: &StrTendril) -> bool {
 
 /// Detach `target` from its parent, if any. No-op when already detached.
 fn detach_from_parent(target: &Handle) {
-    if let Some((parent, index)) = get_parent_and_index(target) {
-        parent.children.borrow_mut().remove(index);
+    if let Some(parent) = target.parent.take().and_then(|p| p.upgrade()) {
         target.parent.set(None);
+        let mut children = parent.children.borrow_mut();
+        if let Some(index) = children.iter().position(|child| Rc::ptr_eq(child, target)) {
+            children.remove(index);
+        }
     }
 }
 
 /// Return the parent of `target` and the index of `target` among its
 /// siblings.
 fn get_parent_and_index(target: &Handle) -> Option<(Handle, usize)> {
-    // Take-then-restore avoids re-entrancy issues on the Cell.
     let parent = target.parent.take()?.upgrade()?;
     target.parent.set(Some(Rc::downgrade(&parent)));
     let index = parent
@@ -371,6 +373,14 @@ fn get_parent_and_index(target: &Handle) -> Option<(Handle, usize)> {
         .iter()
         .position(|child| Rc::ptr_eq(child, target))?;
     Some((parent, index))
+}
+
+/// Create an HTML attribute for DOM mutation.
+pub fn create_attr(name: &str, value: &str) -> markup5ever::Attribute {
+    markup5ever::Attribute {
+        name: markup5ever::QualName::new(None, markup5ever::ns!(html), name.into()),
+        value: value.into(),
+    }
 }
 
 #[cfg(test)]

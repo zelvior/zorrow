@@ -5,20 +5,23 @@ use std::io::Read;
 use std::time::Duration;
 
 use url::Url;
+use zorrow_core::session::CookieJar;
 use zorrow_core::text::truncate_bytes;
 use zorrow_core::{RuntimeConfig, ZResult, ZorrowError};
-use zorrow_dom::{parse_html_document, Document};
+use zorrow_dom::parse_html_document;
 use zorrow_engine_api::{
     unsupported_mode, EngineAdapter, EngineCapabilities, NavigationOutcome, PageId, SnapshotRequest,
 };
-use zorrow_protocol::{Action, ActionResult, Observation, ObservationMode, Support};
+use zorrow_protocol::{
+    Action, ActionResult, Observation, ObservationMode, ResourceSummary, Support,
+};
 
 use crate::observe;
 
 /// Parsed or raw content of one loaded page.
 pub enum PageContent {
-    /// HTML parsed into Zorrow's compact DOM.
-    Html(Document),
+    /// Raw HTML stored for lazy parsing.
+    Html { html: String, content_type: String },
     /// Non-HTML content kept as bounded text (JSON APIs, plain text…).
     Raw { text: String, content_type: String },
 }
@@ -35,6 +38,11 @@ pub struct PageState {
     pub bytes_received: usize,
     pub revision: u32,
     pub content: PageContent,
+    /// Last semantic snapshot for diff comparisons.
+    #[allow(dead_code)]
+    pub prev_snapshot: Option<zorrow_protocol::SemanticSnapshot>,
+    /// Network resources fetched with this page load.
+    pub network_resources: Vec<ResourceSummary>,
 }
 
 /// The text engine backend.
@@ -44,6 +52,7 @@ pub struct TextBackend {
     pages: HashMap<u64, PageState>,
     next_page_id: u64,
     capabilities: EngineCapabilities,
+    cookie_jar: CookieJar,
 }
 
 impl TextBackend {
@@ -72,6 +81,9 @@ impl TextBackend {
                 ObservationMode::Semantic,
                 ObservationMode::Dom,
                 ObservationMode::Text,
+                ObservationMode::Accessibility,
+                ObservationMode::Network,
+                ObservationMode::Diff,
             ],
             notes: vec![
                 "no JavaScript execution: content rendered by servers is what agents see"
@@ -90,6 +102,7 @@ impl TextBackend {
             pages: HashMap::new(),
             next_page_id: 1,
             capabilities,
+            cookie_jar: CookieJar::new(),
         })
     }
 
@@ -110,21 +123,32 @@ impl TextBackend {
     }
 
     /// Fetch a URL and build page state (parse HTML, bound non-HTML text).
-    pub fn fetch_page(&self, url: &str) -> ZResult<PageState> {
+    pub fn fetch_page(&mut self, url: &str) -> ZResult<PageState> {
         let parsed = self.validate_url(url)?;
-        let response = self
-            .agent
-            .get(parsed.as_str())
-            .call()
-            .map_err(|err| match err {
-                ureq::Error::Status(code, resp) => {
-                    ZorrowError::Network(format!("HTTP {code} for {}", resp.get_url()))
+        let mut req = self.agent.get(parsed.as_str());
+        // Send cookies from jar
+        if let Some(domain) = parsed.domain() {
+            if let Some(jar_cookies) = self.cookie_jar.get_domain(domain) {
+                let cookie_header = jar_cookies
+                    .iter()
+                    .map(|(k, v)| format!("{k}={v}"))
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                if !cookie_header.is_empty() {
+                    req = req.set("Cookie", &cookie_header);
                 }
-                ureq::Error::Transport(transport) => ZorrowError::Network(transport.to_string()),
-            })?;
+            }
+        }
+        let response = req.call().map_err(|err| match err {
+            ureq::Error::Status(code, resp) => {
+                ZorrowError::Network(format!("HTTP {code} for {}", resp.get_url()))
+            }
+            ureq::Error::Transport(transport) => ZorrowError::Network(transport.to_string()),
+        })?;
 
         let status = response.status();
         let content_type = response.header("Content-Type").map(str::to_string);
+        let set_cookie = response.header("Set-Cookie").map(str::to_string);
         let final_url = response.get_url().to_string();
         let redirected = Url::parse(&final_url)
             .map(|u| u.as_str() != parsed.as_str())
@@ -143,20 +167,47 @@ impl TextBackend {
         }
 
         let looks_html = match &content_type {
-            Some(ct) => ct.to_ascii_lowercase().contains("html"),
+            Some(ct) => {
+                let lower = ct.to_ascii_lowercase();
+                lower.contains("html") || lower.contains("xhtml")
+            }
             // No content type: try parsing as HTML (misconfigured servers).
             None => true,
         };
 
+        // Extract cookies from Set-Cookie header
+        if let Some(domain) = parsed.domain() {
+            if let Some(cookie_header) = &set_cookie {
+                if let Some(cookie_part) = cookie_header.split(';').next() {
+                    if let Some((name, value)) = cookie_part.split_once('=') {
+                        self.cookie_jar.set(domain, name.trim(), value.trim());
+                    }
+                }
+            }
+        }
+
+        let body_str = String::from_utf8_lossy(&body).to_string();
         let content = if looks_html {
-            PageContent::Html(parse_html_document(&body)?)
+            let ct = content_type.clone().unwrap_or_default();
+            PageContent::Html {
+                html: body_str,
+                content_type: ct,
+            }
         } else {
             let ct = content_type.clone().unwrap_or_default();
             PageContent::Raw {
-                text: truncate_bytes(&String::from_utf8_lossy(&body), self.config.max_text_bytes),
+                text: truncate_bytes(&body_str, self.config.max_text_bytes),
                 content_type: ct,
             }
         };
+
+        // Build network resource summary from fetch metadata
+        let net_resources = vec![ResourceSummary {
+            url: parsed.to_string(),
+            status: Some(status),
+            content_type: content_type.clone(),
+            bytes: body.len() as u64,
+        }];
 
         Ok(PageState {
             requested_url: parsed.as_str().to_string(),
@@ -167,6 +218,8 @@ impl TextBackend {
             bytes_received: body.len(),
             revision: 1,
             content,
+            prev_snapshot: None,
+            network_resources: net_resources,
         })
     }
 
@@ -201,6 +254,23 @@ impl EngineAdapter for TextBackend {
     }
 
     fn navigate(&mut self, page: PageId, url: &str) -> ZResult<NavigationOutcome> {
+        // Save current snapshot for potential diff observation
+        let prev_snapshot = if let Ok(state) = self.page(page) {
+            if let PageContent::Html { html, .. } = &state.content {
+                let document = parse_html_document(html.as_bytes())?;
+                Some(observe::build_semantic_snapshot(
+                    &state.final_url,
+                    &document,
+                    state.revision,
+                    self.config.max_text_bytes,
+                ))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
         let new_state = self.fetch_page(url)?;
         let old_revision = self.page(page)?.revision;
         let outcome = NavigationOutcome {
@@ -214,6 +284,10 @@ impl EngineAdapter for TextBackend {
         let state = self.page_mut(page)?;
         *state = new_state;
         state.revision = old_revision + 1;
+        // Preserve prev_snapshot for diff after navigation
+        if let Some(prev) = prev_snapshot {
+            state.prev_snapshot = Some(prev);
+        }
         Ok(outcome)
     }
 
@@ -222,31 +296,88 @@ impl EngineAdapter for TextBackend {
     }
 
     fn observe(&mut self, page: PageId, request: &SnapshotRequest) -> ZResult<Observation> {
-        let state = self.page(page)?;
+        // Capture before the mutable borrow of self.pages
+        let max_text_bytes = self.config.max_text_bytes;
+        // Need mutable access to update prev_snapshot after building it
+        let state = self.page_mut(page)?;
         match (&state.content, request.mode) {
-            (PageContent::Html(document), ObservationMode::Semantic) => {
-                Ok(Observation::Semantic(observe::build_semantic_snapshot(
-                    &state.final_url,
-                    document,
-                    state.revision,
-                    request.max_bytes.min(self.config.max_text_bytes),
-                )))
+            (
+                PageContent::Html { html, .. },
+                ObservationMode::Semantic
+                | ObservationMode::Accessibility
+                | ObservationMode::Dom
+                | ObservationMode::Text
+                | ObservationMode::Diff,
+            ) => {
+                // Parse HTML lazily on demand
+                let document = parse_html_document(html.as_bytes())?;
+                match request.mode {
+                    ObservationMode::Semantic => {
+                        let snap = observe::build_semantic_snapshot(
+                            &state.final_url,
+                            &document,
+                            state.revision,
+                            request.max_bytes.min(max_text_bytes),
+                        );
+                        state.prev_snapshot = Some(snap.clone());
+                        Ok(Observation::Semantic(snap))
+                    }
+                    ObservationMode::Accessibility => Ok(Observation::Accessibility(
+                        observe::build_accessibility_observation(
+                            &state.final_url,
+                            &document,
+                            state.revision,
+                        ),
+                    )),
+                    ObservationMode::Dom => Ok(Observation::Dom(observe::build_dom_outline(
+                        &state.final_url,
+                        &document,
+                        state.revision,
+                        request.max_nodes,
+                        request.max_depth,
+                    ))),
+                    ObservationMode::Text => {
+                        Ok(Observation::Text(observe::build_text_observation(
+                            &state.final_url,
+                            &document,
+                            state.revision,
+                            request.max_bytes.min(max_text_bytes),
+                        )))
+                    }
+                    ObservationMode::Diff => {
+                        let current_snap = observe::build_semantic_snapshot(
+                            &state.final_url,
+                            &document,
+                            state.revision,
+                            request.max_bytes.min(max_text_bytes),
+                        );
+                        let prev = state.prev_snapshot.clone().ok_or_else(|| {
+                            ZorrowError::Config(
+                                "no previous snapshot for diff - open page first".into(),
+                            )
+                        })?;
+                        let diff = observe::build_diff_observation(
+                            &state.final_url,
+                            prev.revision,
+                            state.revision,
+                            &prev,
+                            &current_snap,
+                            50,
+                        );
+                        state.prev_snapshot = Some(current_snap);
+                        Ok(Observation::Diff(diff))
+                    }
+                    _ => Err(unsupported_mode(self.id(), request.mode)),
+                }
             }
-            (PageContent::Html(document), ObservationMode::Dom) => {
-                Ok(Observation::Dom(observe::build_dom_outline(
+            (PageContent::Html { .. }, ObservationMode::Network) => {
+                if state.network_resources.is_empty() {
+                    return Err(ZorrowError::Config("no network data for this page".into()));
+                }
+                Ok(Observation::Network(observe::build_network_observation(
                     &state.final_url,
-                    document,
                     state.revision,
-                    request.max_nodes,
-                    request.max_depth,
-                )))
-            }
-            (PageContent::Html(document), ObservationMode::Text) => {
-                Ok(Observation::Text(observe::build_text_observation(
-                    &state.final_url,
-                    document,
-                    state.revision,
-                    request.max_bytes.min(self.config.max_text_bytes),
+                    state.network_resources.clone(),
                 )))
             }
             (PageContent::Raw { text, .. }, ObservationMode::Text) => Ok(Observation::Text(
@@ -254,7 +385,11 @@ impl EngineAdapter for TextBackend {
             )),
             (
                 PageContent::Raw { .. },
-                mode @ (ObservationMode::Semantic | ObservationMode::Dom),
+                mode @ (ObservationMode::Semantic
+                | ObservationMode::Accessibility
+                | ObservationMode::Dom
+                | ObservationMode::Network
+                | ObservationMode::Diff),
             ) => Err(ZorrowError::Unsupported {
                 backend: self.id().to_string(),
                 feature: format!("observation mode '{}' on non-HTML content", mode.name()),

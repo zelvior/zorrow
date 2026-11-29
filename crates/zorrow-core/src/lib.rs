@@ -9,11 +9,13 @@
 pub mod config;
 pub mod error;
 pub mod platform;
+pub mod session;
 pub mod text;
 
 pub use config::RuntimeConfig;
 pub use error::{ZResult, ZorrowError};
 pub use platform::PlatformInfo;
+pub use session::CookieJar;
 pub use text::clamp_text;
 
 /// Crate version, from Cargo.

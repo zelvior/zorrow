@@ -1,0 +1,171 @@
+# Using Zorrow with AI coding agents
+
+Zorrow exposes two surfaces for AI agents:
+
+1. **MCP server** (`zorrow mcp`) — the primary agent interface. Any
+   MCP-compatible client gets ten browser tools over stdio.
+2. **JSON-RPC 2.0 over stdio** (`zorrow serve`) — a thinner, dependency-free
+   alternative if your agent cannot speak MCP.
+
+Both are bundled in the single `zorrow` binary. No separate install, no
+external browser, no LLM required.
+
+## What the agent gets
+
+Ten MCP tools:
+
+| Tool | What it does |
+|---|---|
+| `page.open` | Open a page (default context unless `context` is given) |
+| `page.observe` | Budgeted observation in `semantic` / `dom` / `text` / `accessibility` / `network` / `diff` mode |
+| `page.navigate` | Navigate an open page to a new URL |
+| `page.execute` | Perform an action (click, type, fill, select, scroll, evaluate_js, …) |
+| `page.close` | Close a page and release its resources |
+| `page.current_url` | Current URL of a page |
+| `context.create` | New isolated session (own cookies/storage/history) |
+| `context.list` | List context UUIDs |
+| `context.remove` | Remove a context |
+| `context.capabilities` | Honest capability matrix for the backend |
+| `context.persist` | Flush cookies + IndexedDB to disk |
+
+One MCP resource:
+
+| URI | What it is |
+|---|---|
+| `zorrow://capabilities` | Backend capability JSON |
+
+Observations are **budgeted**: `max_bytes`, `max_nodes`, and `max_depth` are
+explicit arguments. An agent pays for exactly the observation it needs — a
+simple page yields hundreds of bytes, not megabytes of HTML.
+
+## Building the binary once
+
+```bash
+cargo build --release
+# binary lands at ./target/release/zorrow
+```
+
+MCP clients expect a command on `PATH`. Install it (or point the config at the
+absolute path):
+
+```bash
+sudo install -m 0755 target/release/zorrow /usr/local/bin/zorrow
+# or, without sudo:
+export PATH="$PWD/target/release:$PATH"
+```
+
+## Claude Code / MCP config
+
+`~/.claude/mcp.json` (or a project `.claude/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "zorrow": {
+      "command": "zorrow",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+After restart, Claude Code lists the ten `page.*` / `context.*` tools. Ask
+Claude to "open a page and tell me the headings" and it will call
+`page.open` then `page.observe` with `mode=semantic`.
+
+## Cursor
+
+Cursor's MCP config (Settings → MCP, or `.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "zorrow": {
+      "command": "zorrow",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+## Zed
+
+`settings.json`:
+
+```json
+{
+  "context_server": {
+    "zorrow": {
+      "command": "zorrow",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+## Any other MCP client
+
+The transport is plain JSON-RPC 2.0 over stdio, line-delimited. Any MCP
+client that can spawn a process and speak stdio works:
+
+```
+command: zorrow
+args:    ["mcp"]
+```
+
+Initialize handshake sends `initialize`, then `tools/list`, then
+`tools/call`.
+
+## Python / TypeScript SDKs (optional convenience)
+
+The `sdks/` tree ships small wrappers if you want to drive Zorrow from a
+program rather than an MCP client. Both point at `zorrow mcp` by default:
+
+**Python** (`sdks/python`):
+
+```python
+from zorrow_sdk import ZorrowClient
+
+client = ZorrowClient()          # spawns `zorrow mcp`
+await client.connect()
+page = await client.page.open("https://example.com")
+obs  = await client.page.observe(page.id, mode="semantic")
+```
+
+**TypeScript** (`sdks/typescript`):
+
+```ts
+import { zorrow } from '@zelvior/zorrow-sdk';
+
+await zorrow.connect();         // spawns `zorrow mcp`
+const page = await zorrow.pageOpen('https://example.com');
+const obs  = await zorrow.pageObserve(page.id, { mode: 'semantic' });
+```
+
+## JSON-RPC without MCP
+
+For agents that cannot use MCP but can pipe stdin/stdout:
+
+```bash
+echo '{"jsonrpc":"2.0","id":1,"method":"page.open","params":{"url":"https://example.com"}}' \
+  | ./target/release/zorrow serve
+```
+
+`zorrow serve` speaks JSON-RPC 2.0 (`zorrow-protocol`), one request per line,
+one response per line. Supported methods: `page.open`, `page.observe`,
+`page.navigate`, `page.execute`, `page.close`, `page.currentUrl`. The
+multi-context tools (`context.*`) are MCP-only for now.
+
+## What Zorrow is NOT for
+
+- **No JavaScript execution in the text backend.** Pages are fetched over
+  HTTP and parsed as static HTML. Sites that only render content in
+  JavaScript (SPAs, login-gated dashboards) will return whatever the server
+  sends, which may be empty. The CDP backend (drives a real Chromium) and
+  the QuickJS-NG bridge exist for this; the text backend is the zero-dependency
+  default.
+- **No screenshots in the text backend.** Visual observation requires the
+  CDP backend.
+- **No layout/rendering.** Text extraction uses block-level heuristics.
+
+Pick the backend your target content actually needs.

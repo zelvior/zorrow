@@ -28,7 +28,7 @@ use zorrow_core::{ZResult, ZorrowError};
 use zorrow_protocol::{Action, ActionResult, Observation, ObservationMode, Support};
 
 /// Identifier of an open page within one backend instance.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PageId(pub u64);
 
 /// What a backend can actually do. Serialized so agents, SDKs, and the CLI

@@ -71,8 +71,14 @@ jobs:
           done
           exit $CODE
 
-      - name: Release build (size-optimized)
+      - name: Add i686 target for legacy compat check
+        run: rustup target add i686-unknown-linux-gnu
+
+      - name: Release build (x86_64, size-optimized)
         run: cargo build --release --workspace
+
+      - name: Check i686 compatibility build
+        run: cargo check --target i686-unknown-linux-gnu --workspace
 
       - name: Record Cargo.lock
         run: |
