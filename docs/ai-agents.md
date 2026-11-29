@@ -128,9 +128,15 @@ from zorrow_sdk import ZorrowClient
 
 client = ZorrowClient()          # spawns `zorrow mcp`
 await client.connect()
-page = await client.page.open("https://example.com")
-obs  = await client.page.observe(page.id, mode="semantic")
+page = await client.page_open("https://example.com")
+obs  = await client.page_observe(page.id, mode="semantic")
 ```
+
+> **On this 32-bit (i686) test machine the Python SDK cannot `pip install`:**
+> it depends on the `mcp` package, which pulls in `cryptography`, which has no
+> prebuilt wheel for 32-bit Linux and fails to compile from source here.
+> The Python SDK works on 64-bit hosts. On 32-bit, use the **TypeScript**
+> SDK or drive `zorrow mcp` / `zorrow serve` directly over JSON.
 
 **TypeScript** (`sdks/typescript`):
 
