@@ -17,6 +17,7 @@ zorrow-engine-api = { workspace = true }
 zorrow-dom = { workspace = true }
 url = { workspace = true }
 ureq = { workspace = true }
+serde_json = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }

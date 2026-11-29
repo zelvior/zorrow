@@ -13,7 +13,7 @@ use zorrow_engine_api::{
     unsupported_mode, EngineAdapter, EngineCapabilities, NavigationOutcome, PageId, SnapshotRequest,
 };
 use zorrow_protocol::{
-    Action, ActionResult, Observation, ObservationMode, ResourceSummary, Support,
+    Action, ActionResult, Observation, ObservationMode, ResourceSummary, Support, Verification,
 };
 
 use crate::observe;
@@ -436,6 +436,108 @@ impl EngineAdapter for TextBackend {
                     detail: Some(format!("clicked {ref_id} -> {final_url}")),
                     ref_id: Some(ref_id.clone()),
                 })
+            }
+            Action::EvaluateJs { expression } => {
+                // Very lightweight JS simulation for static pages:
+                // - "document.title" → returns page title
+                // - "document.body.innerText" → returns all text
+                // - "window.location.href" → returns current URL
+                // - "document.querySelector(...).click()" → not supported (no DOM mutation)
+                let state = self.page(page)?;
+                let result = match expression.trim() {
+                    "document.title" => {
+                        if let PageContent::Html { html, .. } = &state.content {
+                            if let Ok(doc) = parse_html_document(html.as_bytes()) {
+                                if let Some(title_elem) = zorrow_dom::find_element_by_tag(&doc.document, "title") {
+                                    serde_json::Value::String(zorrow_dom::element_text(&title_elem))
+                                } else {
+                                    serde_json::Value::Null
+                                }
+                            } else {
+                                serde_json::Value::Null
+                            }
+                        } else {
+                            serde_json::Value::String(state.final_url.clone())
+                        }
+                    }
+                    "document.body.innerText" | "document.body.textContent" => {
+                        if let PageContent::Html { html, .. } = &state.content {
+                            if let Ok(doc) = parse_html_document(html.as_bytes()) {
+                                serde_json::Value::String(zorrow_dom::extract_text(&doc.document, 64 * 1024))
+                            } else {
+                                serde_json::Value::String(String::new())
+                            }
+                        } else {
+                            serde_json::Value::String(state.final_url.clone())
+                        }
+                    }
+                    "window.location.href" | "location.href" => {
+                        serde_json::Value::String(state.final_url.clone())
+                    }
+                    "document.documentElement.outerHTML" => {
+                        if let PageContent::Html { html, .. } = &state.content {
+                            serde_json::Value::String(html.clone())
+                        } else {
+                            serde_json::Value::Null
+                        }
+                    }
+                    _ => {
+                        return Ok(ActionResult::unsupported(action, self.id()));
+                    }
+                };
+                Ok(ActionResult {
+                    ok: true,
+                    verification: zorrow_protocol::Verification::Verified,
+                    detail: Some(serde_json::to_string(&result).unwrap_or_default()),
+                    ref_id: None,
+                })
+            }
+            Action::Fill { ref_id, text }
+            | Action::Type { ref_id, text } => {
+                // No real form interaction without JS, but we can at least
+                // tell the agent the form element exists and what was "filled"
+                let state = self.page(page)?;
+                if let Some(snap) = state.prev_snapshot.as_ref() {
+                    if let Some(field) = snap.forms.iter().flat_map(|f| &f.fields).find(|f| f.id == *ref_id) {
+                        return Ok(ActionResult {
+                            ok: true,
+                            verification: Verification::Performed,
+                            detail: Some(format!("filled {} with \"{}\" (simulated — no actual form submission)", field.id, text)),
+                            ref_id: Some(ref_id.clone()),
+                        });
+                    }
+                }
+                Ok(ActionResult::unsupported(action, self.id()))
+            }
+            Action::Submit { ref_id } => {
+                // Form submit = navigate to action URL with form data (GET/POST simulation not possible)
+                let state = self.page(page)?;
+                if let Some(snap) = state.prev_snapshot.as_ref() {
+                    if let Some(form) = snap.forms.iter().find(|f| f.id == *ref_id) {
+                        if let Some(action_url) = &form.action {
+                            let target = if action_url.starts_with("http") {
+                                action_url.clone()
+                            } else {
+                                let base = Url::parse(&state.final_url).ok();
+                                match base {
+                                    Some(b) => match b.join(action_url) {
+                                        Ok(resolved) => resolved.as_str().to_string(),
+                                        Err(_) => action_url.to_string(),
+                                    },
+                                    None => action_url.to_string(),
+                                }
+                            };
+                            let _ = self.navigate(page, &target)?;
+                            return Ok(ActionResult {
+                                ok: true,
+                                verification: Verification::Verified,
+                                detail: Some(format!("submitted {} -> {} (simulated GET)", ref_id, target)),
+                                ref_id: Some(ref_id.clone()),
+                            });
+                        }
+                    }
+                }
+                Ok(ActionResult::unsupported(action, self.id()))
             }
             _ => Ok(ActionResult::unsupported(action, self.id())),
         }
