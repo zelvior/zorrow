@@ -1,6 +1,6 @@
 # Zorrow Roadmap (living document)
 
-Status markers: ✅ done · 🚧 in progress · ❌ not started. Updated 2026-11-28.
+Status markers: ✅ done · 🚧 in progress · ❌ not started. Updated 2026-11-29.
 
 ## Phase 0 — Foundation ✅ (this commit)
 - ✅ Repository structure, workspace, pinned toolchain (1.100.1)
