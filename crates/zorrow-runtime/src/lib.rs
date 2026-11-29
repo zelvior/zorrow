@@ -289,7 +289,33 @@ impl BrowserContext {
         };
 
         let mut backend = self.backend.lock().unwrap();
-        backend.execute(backend_page_id, action)
+        let result = backend.execute(backend_page_id, action)?;
+
+        // Update local state if navigation occurred (click, navigate actions)
+        if matches!(
+            action,
+            Action::Click { .. }
+                | Action::DoubleClick { .. }
+                | Action::Navigate { .. }
+        ) {
+            if let Some(detail) = &result.detail {
+                // Try to extract URL from detail (format: "clicked ref_id -> url" or "navigated to url")
+                let new_url = if let Some(idx) = detail.rfind(" -> ") {
+                    detail[idx + 4..].to_string()
+                } else if let Some(idx) = detail.rfind(" to ") {
+                    detail[idx + 4..].to_string()
+                } else {
+                    detail.clone()
+                };
+                let mut pages = self.pages.lock().unwrap();
+                if let Some(state) = pages.get_mut(&page.0) {
+                    state.url = new_url;
+                    state.revision += 1;
+                }
+            }
+        }
+
+        Ok(result)
     }
 
     /// Close a page.

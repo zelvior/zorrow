@@ -132,11 +132,12 @@ page = await client.page_open("https://example.com")
 obs  = await client.page_observe(page.id, mode="semantic")
 ```
 
-> **On this 32-bit (i686) test machine the Python SDK cannot `pip install`:**
-> it depends on the `mcp` package, which pulls in `cryptography`, which has no
-> prebuilt wheel for 32-bit Linux and fails to compile from source here.
-> The Python SDK works on 64-bit hosts. On 32-bit, use the **TypeScript**
-> SDK or drive `zorrow mcp` / `zorrow serve` directly over JSON.
+> **On this 32-bit (i686) test machine the Python SDK cannot install:**
+> the host runs Python 3.6.9 (requires ≥3.10), and the `mcp` dependency is
+> not available on PyPI. Additionally, `cryptography` has no prebuilt i686
+> wheel and would require compiling from source. The TypeScript SDK works on
+> this host. On 32-bit, use the **TypeScript** SDK or drive `zorrow mcp` /
+> `zorrow serve` directly over JSON.
 
 **TypeScript** (`sdks/typescript`):
 
