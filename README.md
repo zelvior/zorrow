@@ -20,6 +20,50 @@ requires an external LLM.
 
 ---
 
+## Is this a complete browser? No — here is exactly what it is.
+
+Zorrow is an **agent browser runtime**, not a general-purpose graphical browser.
+It is deliberately not a webview wrapper: it owns its compact DOM and a
+swappable engine-adapter API, and it will grow its own engine components
+(`zorrow-dom` is the first). What it **is** and **isn't** today:
+
+- **Is:** a headless, machine-readable browser surface for AI agents.
+  It fetches pages, parses HTML5, produces compact budgeted observations,
+  drives isolated multi-context sessions with cookie/storage persistence,
+  and exposes every operation as an MCP tool, a JSON-RPC 2.0 method, a CLI
+  command, and a Python/TypeScript SDK.
+- **Is not (yet):** a browser a human opens and clicks around in. There is no
+  GUI window, no tabs, no address bar (roadmap Phase 3). There is no
+  JavaScript execution, CSS layout, or visual rendering — those are honest
+  `None`/`false` in the capability report, and the bundled `text` backend
+  says so instead of pretending. The CDP backend (drive a real Chromium) and
+  webview backend cover those gaps but are **opt-in** and need an external
+  browser / system webkit library.
+
+So: it is a *complete agent-native browsing runtime for static/legacy web
+content* on constrained hardware, and it is *not yet* a complete
+human-facing browser or a JS-rendering browser. The capability report above
+is the source of truth — it never claims what it cannot do.
+
+### Tested on (real hardware + toolchain)
+
+Verified building, running, and exercising the full agent surface on:
+
+- **OS / GUI:** Linux Mint 19, XFCE
+- **Arch:** 32-bit `x86` (i686 / ia32), 2 GB DDR2 RAM
+- **CPU:** Intel Atom @ 1.44 GHz
+- **Disk:** 80 GB HDD (Acer Aspire One AO531h)
+- **Node.js:** v20.20.2 · **npm:** v11.21.3
+- **Python:** v3.11.5
+- **Rust:** rustc 1.100.1 (`20ddd0171`, 2026-11-25)
+
+The release binary is a 32-bit ELF, ~2.5 MiB, and the MCP/SDK/CLI/JSON-RPC
+surfaces were driven end-to-end on this machine. See
+[`docs/performance/baseline.md`](docs/performance/baseline.md) for measured
+size/startup numbers.
+
+---
+
 ## Status — honest, measurable, no marketing claims
 
 This project does not claim unmeasured capabilities (spec rule 19/20). What

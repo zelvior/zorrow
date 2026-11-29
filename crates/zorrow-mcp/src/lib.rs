@@ -23,6 +23,7 @@ pub use transport::Transport;
 
 /// MCP tool definition
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Tool {
     pub name: String,
     pub description: String,
@@ -31,6 +32,7 @@ pub struct Tool {
 
 /// MCP resource definition
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Resource {
     pub uri: String,
     pub name: String,
@@ -38,14 +40,16 @@ pub struct Resource {
     pub mime_type: Option<String>,
 }
 
-/// MCP server capabilities
+/// MCP server capabilities. The MCP spec requires object values (not booleans);
+/// an empty object `{}` means "present, no sub-capabilities requested."
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServerCapabilities {
-    pub tools: bool,
-    pub resources: bool,
+    pub tools: Value,
+    pub resources: Value,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct InitializeParams {
     #[serde(default)]
     protocol_version: String,
@@ -62,6 +66,7 @@ struct ClientInfo {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct InitializeResult {
     protocol_version: String,
     capabilities: ServerCapabilities,
@@ -91,6 +96,7 @@ struct CallToolParams {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct CallToolResult {
     content: Vec<ToolContent>,
     is_error: bool,
@@ -114,6 +120,7 @@ struct ReadResourceResult {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ResourceContent {
     uri: String,
     mime_type: String,
@@ -310,8 +317,8 @@ impl McpServer {
         Self {
             runtime,
             capabilities: ServerCapabilities {
-                tools: true,
-                resources: true,
+                tools: Value::Object(serde_json::Map::new()),
+                resources: Value::Object(serde_json::Map::new()),
             },
             tools,
             resources,
@@ -492,7 +499,10 @@ impl McpServer {
             "page.open" => {
                 let url = req_str(&params.arguments, "url")?;
                 let page = ctx.open_page(url)?;
+                // `id` is the page handle the SDKs consume (PageId.id);
+                // `page` is what sibling tools' `page` argument expects.
                 Ok(vec![text(serde_json::json!({
+                    "id": page.0,
                     "page": page.0,
                     "context": ctx_id.to_string()
                 }))])
@@ -681,5 +691,40 @@ mod tests {
         handle.block_on(async {
             assert!(!rt.list_contexts().await.is_empty());
         });
+    }
+
+    #[test]
+    fn initialize_response_uses_camel_case_wire_fields() {
+        // The MCP wire protocol is camelCase; real clients (Claude, Cursor,
+        // the official SDK) validate the initialize result against it. A
+        // snake_case response made every MCP client's handshake fail.
+        let result = InitializeResult {
+            protocol_version: "2024-11-05".to_string(),
+            capabilities: ServerCapabilities {
+                tools: Value::Object(serde_json::Map::new()),
+                resources: Value::Object(serde_json::Map::new()),
+            },
+            server_info: ServerInfo {
+                name: "zorrow".to_string(),
+                version: "0.1.0".to_string(),
+            },
+        };
+        let json = serde_json::to_value(&result).expect("serialize");
+        assert!(json.get("protocolVersion").is_some(), "must be camelCase");
+        assert!(json.get("serverInfo").is_some(), "must be camelCase");
+        assert!(json.get("capabilities").is_some());
+        // Capabilities must be objects, not booleans (spec requirement).
+        assert_eq!(json["capabilities"]["tools"], Value::Object(serde_json::Map::new()));
+    }
+
+    #[test]
+    fn tool_input_schema_is_camel_case() {
+        let tool = Tool {
+            name: "page.open".to_string(),
+            description: "d".to_string(),
+            input_schema: Value::Object(serde_json::Map::new()),
+        };
+        let json = serde_json::to_value(&tool).expect("serialize");
+        assert!(json.get("inputSchema").is_some(), "input_schema must be inputSchema");
     }
 }
