@@ -10,6 +10,10 @@
 
 # Language SDKs (future phases)
 node_modules/
+dist/
 __pycache__/
 *.pyc
 .venv/
+
+# Zorrow runtime data (cookies / IndexedDB persisted under $HOME/zorrow_data)
+zorrow_data/
