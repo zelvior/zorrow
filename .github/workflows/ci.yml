@@ -62,10 +62,9 @@ jobs:
           fi
 
       - name: Dependency audit (cargo-deny)
-        uses: EmbarkStudios/cargo-deny-action@v2
-        with:
-          command: check
-          arguments: --all-features advisories
+        run: |
+          cargo install cargo-deny
+          cargo deny check --all-features advisories
 
       - name: Tests
         run: |
