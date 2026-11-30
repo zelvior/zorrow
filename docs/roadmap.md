@@ -61,5 +61,6 @@ Status markers: ✅ done · 🚧 in progress · ❌ not started. Updated 2026-11
 - ❌ Own CSS parser, layout, rendering (long track; adapters carry the
   product until then)
 
-## Phase 7 — Production Readiness ❌
-- Security audit, cargo-deny, fuzzing, release automation, packages.
+## Phase 7 — Production Readiness 🚧
+- 🚧 cargo-deny CI step (advisories + yanked deps); config in `.config/cargo-deny.toml`
+- ❌ Security audit, fuzzing, release automation, packages.
