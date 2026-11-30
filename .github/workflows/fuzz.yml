@@ -1,0 +1,38 @@
+name: Fuzz
+
+on:
+  schedule:
+    - cron: '0 2 * * 0'  # weekly Sunday 02:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: Run libFuzzer targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pinned toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+          rustup component add llvm-tools-preview
+
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz
+
+      - name: Run HTML parse fuzzer (60s)
+        run: cargo fuzz run html_parse -- -max_total_time=60
+        working-directory: ./fuzz
+
+      - name: Run semantic snapshot fuzzer (60s)
+        run: cargo fuzz run semantic_snapshot -- -max_total_time=60
+        working-directory: ./fuzz
+
+      - name: Run JSON-RPC fuzzer (60s)
+        run: cargo fuzz run jsonrpc -- -max_total_time=60
+        working-directory: ./fuzz

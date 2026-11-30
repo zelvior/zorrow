@@ -1,0 +1,23 @@
+[package]
+name = "zorrow-fuzz"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+zorrow-dom = { path = "../crates/zorrow-dom" }
+zorrow-backend-text = { path = "../crates/zorrow-backend-text" }
+zorrow-protocol = { path = "../crates/zorrow-protocol" }
+libfuzzer-sys = "0.4"
+
+[[bin]]
+name = "html_parse"
+path = "fuzz_targets/html_parse.rs"
+
+[[bin]]
+name = "semantic_snapshot"
+path = "fuzz_targets/semantic_snapshot.rs"
+
+[[bin]]
+name = "jsonrpc"
+path = "fuzz_targets/jsonrpc.rs"
