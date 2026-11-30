@@ -575,7 +575,19 @@ impl EngineAdapter for TextBackend {
                     ref_id: None,
                 })
             }
-            Action::Fill { ref_id, text } | Action::Type { ref_id, text } => {
+            // Clear/Select share the Fill path: clear is an empty value,
+            // select stores the chosen value for form submit.
+            Action::Fill { ref_id, .. }
+            | Action::Type { ref_id, .. }
+            | Action::Clear { ref_id }
+            | Action::Select { ref_id, .. } => {
+                let text = if let Action::Fill { text, .. } | Action::Type { text, .. } = action {
+                    text.clone()
+                } else if let Action::Select { value, .. } = action {
+                    value.clone()
+                } else {
+                    String::new()
+                };
                 // Check field exists first (immutable borrow)
                 let field_id = {
                     let state = self.page(page)?;

@@ -189,6 +189,80 @@ fn post_submit_sends_urlencoded_body() {
 }
 
 #[test]
+fn clear_empties_and_select_stores_value() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let base = serve(FORM_HTML, 6, Arc::clone(&log));
+
+    let mut be = backend();
+    let page = be.open_page(&base).expect("open");
+    let req = SnapshotRequest {
+        mode: ObservationMode::Semantic,
+        ..Default::default()
+    };
+    be.observe(page, &req).expect("observe");
+
+    // Fill then clear the GET form's box -> submitted value should be empty.
+    let _ = be
+        .execute(
+            page,
+            &Action::Fill {
+                ref_id: "f1n1".into(),
+                text: "x".into(),
+            },
+        )
+        .expect("fill");
+    let r = be
+        .execute(
+            page,
+            &Action::Clear {
+                ref_id: "f1n1".into(),
+            },
+        )
+        .expect("clear");
+    assert!(r.ok, "clear: {}", r.detail.unwrap_or_default());
+    let _ = be
+        .execute(
+            page,
+            &Action::Submit {
+                ref_id: "f1".into(),
+            },
+        )
+        .expect("submit get");
+
+    // Select on the POST form's user field -> submitted body carries the value.
+    let r = be
+        .execute(
+            page,
+            &Action::Select {
+                ref_id: "f2n1".into(),
+                value: "alice".into(),
+            },
+        )
+        .expect("select");
+    assert!(r.ok, "select: {}", r.detail.unwrap_or_default());
+    let _ = be
+        .execute(
+            page,
+            &Action::Submit {
+                ref_id: "f2".into(),
+            },
+        )
+        .expect("submit post");
+
+    let reqs = log.lock().unwrap().clone();
+    assert!(
+        reqs.iter()
+            .any(|q| q.method == "GET" && q.path == "/go?box="),
+        "expected cleared GET /go?box= in {reqs:?}"
+    );
+    assert!(
+        reqs.iter()
+            .any(|q| q.method == "POST" && q.body == "user=alice"),
+        "expected POST user=alice in {reqs:?}"
+    );
+}
+
+#[test]
 fn diff_without_prior_snapshot_uses_empty_baseline() {
     let log = Arc::new(Mutex::new(Vec::new()));
     let base = serve(FORM_HTML, 2, Arc::clone(&log));
