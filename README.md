@@ -110,10 +110,39 @@ exists today:
 | **Dependencies (text backend)** | **Zero external** | No Chromium, no X11, no GPU |
 | **License** | GPL-3.0-or-later | Open source, no telemetry |
 
-## Quick start
+## Install
+
+One-liner (auto-detects platform, prefers static musl on Linux for ancient distros):
 
 ```bash
-cargo build --release
+# Linux / macOS
+curl -fsSL https://raw.githubusercontent.com/zelvior/zorrow/main/scripts/install.sh | sh
+
+# Windows (PowerShell)
+powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/zelvior/zorrow/main/scripts/install.ps1 | iex"
+```
+
+Installs to `~/.local/bin/zorrow` (add to PATH). Customize with `ZORROW_VERSION` or `ZORROW_INSTALL_DIR`.
+
+### Supported platforms (CI-built release artifacts)
+
+| Platform / Arch | Artifact | TLS | Notes |
+|---|---|---|---|
+| Linux x86_64 | `zorrow-<v>-x86_64-unknown-linux-musl.tar.gz` | rustls | **fully static** — runs on glibc 2.17+ (CentOS 7, Debian 9, 2017+) |
+| Linux i686 | `zorrow-<v>-i686-unknown-linux-musl.tar.gz` | rustls | **fully static** — 32-bit legacy hardware (Atom, Pentium 4, etc.) |
+| Linux aarch64 | `zorrow-<v>-aarch64-unknown-linux-musl.tar.gz` | rustls | **fully static** — ARM64 (Pi 4+, Graviton, Apple Silicon Linux) |
+| Linux x86_64 (glibc) | `zorrow-<v>-x86_64-unknown-linux-gnu.tar.gz` | rustls | lighter, glibc 2.31+ |
+| Windows x86_64 | `zorrow-<v>-x86_64-pc-windows-msvc.zip` | rustls | native MSVC |
+| Windows i686 | `zorrow-<v>-i686-pc-windows-msvc.zip` | rustls | 32-bit Windows (Win7+) |
+| macOS x86_64 | `zorrow-<v>-x86_64-apple-darwin.tar.gz` | rustls | Intel Mac |
+| macOS ARM64 | `zorrow-<v>-aarch64-apple-darwin.tar.gz` | rustls | Apple Silicon |
+
+All artifacts are **rustls-only** (zero system OpenSSL). Every binary ships SHA256.
+
+### From source
+
+```bash
+cargo build --release --bin zorrow
 ./target/release/zorrow info
 ./target/release/zorrow capabilities
 
