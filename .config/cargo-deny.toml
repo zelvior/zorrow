@@ -1,0 +1,8 @@
+# Minimal cargo-deny policy: unfixed security advisories are denied (default),
+# yanked deps are denied.
+# No license allow-lists on purpose — Phase 0 audited the whole tree as
+# permissive (MIT/Apache-2.0/BSD/ISC); machine-enforced lists would churn on
+# every dep bump.
+
+[advisories]
+yanked = "deny"
