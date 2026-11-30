@@ -38,10 +38,25 @@ Observations are **budgeted**: `max_bytes`, `max_nodes`, and `max_depth` are
 explicit arguments. An agent pays for exactly the observation it needs — a
 simple page yields hundreds of bytes, not megabytes of HTML.
 
-## Building the binary once
+## Getting the binary
+
+One-liner (auto-detects platform, prefers fully-static musl on Linux so it
+runs on ancient glibc distros, zero system deps):
 
 ```bash
-cargo build --release
+# Linux / macOS
+curl -fsSL https://raw.githubusercontent.com/zelvior/zorrow/main/scripts/install.sh | sh
+
+# Windows (PowerShell)
+powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/zelvior/zorrow/main/scripts/install.ps1 | iex"
+```
+
+Installs to `~/.local/bin/zorrow`. Override with `ZORROW_INSTALL_DIR`.
+
+### Or build from source
+
+```bash
+cargo build --release --bin zorrow
 # binary lands at ./target/release/zorrow
 ```
 
