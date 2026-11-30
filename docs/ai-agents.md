@@ -3,7 +3,7 @@
 Zorrow exposes two surfaces for AI agents:
 
 1. **MCP server** (`zorrow mcp`) — the primary agent interface. Any
-   MCP-compatible client gets ten browser tools over stdio.
+   MCP-compatible client gets eleven browser tools over stdio.
 2. **JSON-RPC 2.0 over stdio** (`zorrow serve`) — a thinner, dependency-free
    alternative if your agent cannot speak MCP.
 
@@ -12,7 +12,7 @@ external browser, no LLM required.
 
 ## What the agent gets
 
-Ten MCP tools:
+Eleven MCP tools:
 
 | Tool | What it does |
 |---|---|
@@ -69,9 +69,16 @@ export PATH="$PWD/target/release:$PATH"
 }
 ```
 
-After restart, Claude Code lists the ten `page.*` / `context.*` tools. Ask
+After restart, Claude Code lists the eleven `page.*` / `context.*` tools. Ask
 Claude to "open a page and tell me the headings" and it will call
 `page.open` then `page.observe` with `mode=semantic`.
+
+> **Verified end-to-end with Claude Code CLI 2.1.112.** Zorrow's agent surface
+> (MCP `initialize` / `tools/list` / `tools/call`, JSON-RPC `serve`, and the
+> snapshot modes) was driven by an AI agent through Claude Code 2.1.112 on
+> Zorrow's reference 32-bit hardware to confirm an LLM agent can use it as a
+> browser, not just a human running the CLI. The measured task log is in the
+> README under "Agent task log".
 
 ## Cursor
 
