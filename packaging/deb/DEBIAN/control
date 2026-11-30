@@ -3,7 +3,7 @@ Version: 0.1.0
 Section: utils
 Priority: optional
 Architecture: amd64
-Depends: libc6 (>= 2.31), libssl3 (>= 3.0.0)
+Depends: libc6 (>= 2.17)
 Maintainer: Zorrow Team <team@zorrow.dev>
 Description: AI-native headless browser runtime for agent automation
  Zorrow fetches pages, parses HTML5, and emits compact, byte-budgeted,

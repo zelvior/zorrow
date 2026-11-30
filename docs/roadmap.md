@@ -71,5 +71,6 @@ Status markers: ✅ done · 🚧 in progress · ❌ not started. Updated 2026-11
 - 🚧 Fuzzing: libFuzzer targets for HTML parse, semantic snapshot, JSON-RPC; weekly CI
 - 🚧 Security audit: cargo-audit weekly + on push/PR, SARIF upload to GitHub Security
 - 🚧 crates.io publish workflow (manual + on release); needs CARGO_REGISTRY_TOKEN secret
-- 🚧 Packaging CI: .deb, .rpm, Homebrew formula on release; templates in packaging/
-- ❌ AUR package (manual submission), distro native packages.
+- ✅ Packaging CI: .deb (musl static), .rpm (musl static), Homebrew formula (all 4 targets) on release
+- 🚧 Packaging templates: AUR PKGBUILD (multi-arch), .deb (glibc 2.17+), .rpm (musl), Homebrew (Linux/macOS x86_64/ARM64)
+- ❌ AUR submission (manual), distro native packages (Debian, Fedora, Alpine, etc.).

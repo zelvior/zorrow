@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   build-deb:
-    name: Build .deb package
+    name: Build .deb package (x86_64 musl)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,19 +18,20 @@ jobs:
         run: |
           rustup toolchain install 1.100.1 --profile minimal
           rustup default 1.100.1
+          rustup target add x86_64-unknown-linux-musl
 
       - name: Install packaging deps
-        run: sudo apt-get update && sudo apt-get install -y dpkg-dev
+        run: sudo apt-get update && sudo apt-get install -y dpkg-dev musl-tools
 
-      - name: Build release binary
-        run: cargo build --release --workspace
+      - name: Build release binary (musl, fully static)
+        run: cargo build --release --bin zorrow --target x86_64-unknown-linux-musl
 
       - name: Package .deb
         run: |
           VERSION=${GITHUB_REF_NAME#v}
           DEB_DIR=packaging/deb
           mkdir -p "$DEB_DIR/usr/bin"
-          cp target/release/zorrow "$DEB_DIR/usr/bin/"
+          cp target/x86_64-unknown-linux-musl/release/zorrow "$DEB_DIR/usr/bin/"
           sed -i "s/Version: 0.1.0/Version: $VERSION/" "$DEB_DIR/DEBIAN/control"
           dpkg-deb --build "$DEB_DIR" "zorrow-${VERSION}-amd64.deb"
 
@@ -41,7 +42,7 @@ jobs:
           path: zorrow-*.deb
 
   build-rpm:
-    name: Build .rpm package
+    name: Build .rpm package (x86_64 musl)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -50,18 +51,19 @@ jobs:
         run: |
           rustup toolchain install 1.100.1 --profile minimal
           rustup default 1.100.1
+          rustup target add x86_64-unknown-linux-musl
 
       - name: Install packaging deps
-        run: sudo apt-get update && sudo apt-get install -y rpm
+        run: sudo apt-get update && sudo apt-get install -y rpm musl-tools
 
-      - name: Build release binary
-        run: cargo build --release --workspace
+      - name: Build release binary (musl, fully static)
+        run: cargo build --release --bin zorrow --target x86_64-unknown-linux-musl
 
       - name: Package .rpm
         run: |
           VERSION=${GITHUB_REF_NAME#v}
           mkdir -p rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
-          cp target/release/zorrow rpmbuild/SOURCES/
+          cp target/x86_64-unknown-linux-musl/release/zorrow rpmbuild/SOURCES/
           sed -i "s/Version:        0.1.0/Version:        $VERSION/" packaging/rpm/zorrow.spec
           rpmbuild -ba --define "_topdir $(pwd)/rpmbuild" packaging/rpm/zorrow.spec
 
@@ -72,7 +74,7 @@ jobs:
           path: rpmbuild/RPMS/x86_64/zorrow-*.rpm
 
   homebrew-formula:
-    name: Update Homebrew formula
+    name: Generate Homebrew formula (all platforms)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -83,22 +85,42 @@ jobs:
           VERSION=${GITHUB_REF_NAME#v}
           echo "version=$VERSION" >> $GITHUB_OUTPUT
 
-      - name: Download release tarball
+      - name: Download all release artifacts
         run: |
           VERSION=${{ steps.release.outputs.version }}
-          curl -L -o zorrow.tar.gz "https://github.com/zelvior/zorrow/releases/download/v${VERSION}/zorrow-${VERSION}-x86_64-linux-gnu.tar.gz"
+          for target in \
+            "x86_64-unknown-linux-musl" \
+            "aarch64-unknown-linux-musl" \
+            "x86_64-apple-darwin" \
+            "aarch64-apple-darwin"; do
+            curl -L -o "zorrow-${VERSION}-${target}.tar.gz" \
+              "https://github.com/zelvior/zorrow/releases/download/v${VERSION}/zorrow-${VERSION}-${target}.tar.gz" || true
+          done
 
-      - name: Compute SHA256
+      - name: Compute SHA256 for each
         id: sha256
         run: |
-          SHA=$(sha256sum zorrow.tar.gz | cut -d' ' -f1)
-          echo "sha256=$SHA" >> $GITHUB_OUTPUT
+          VERSION=${{ steps.release.outputs.version }}
+          X86_64=$(sha256sum "zorrow-${VERSION}-x86_64-unknown-linux-musl.tar.gz" 2>/dev/null | cut -d' ' -f1 || echo "MISSING")
+          AARCH64=$(sha256sum "zorrow-${VERSION}-aarch64-unknown-linux-musl.tar.gz" 2>/dev/null | cut -d' ' -f1 || echo "MISSING")
+          MACOS_X86_64=$(sha256sum "zorrow-${VERSION}-x86_64-apple-darwin.tar.gz" 2>/dev/null | cut -d' ' -f1 || echo "MISSING")
+          MACOS_AARCH64=$(sha256sum "zorrow-${VERSION}-aarch64-apple-darwin.tar.gz" 2>/dev/null | cut -d' ' -f1 || echo "MISSING")
+          echo "x86_64=$X86_64" >> $GITHUB_OUTPUT
+          echo "aarch64=$AARCH64" >> $GITHUB_OUTPUT
+          echo "macos_x86_64=$MACOS_X86_64" >> $GITHUB_OUTPUT
+          echo "macos_aarch64=$MACOS_AARCH64" >> $GITHUB_OUTPUT
 
       - name: Generate formula
         run: |
           VERSION=${{ steps.release.outputs.version }}
-          SHA=${{ steps.sha256.outputs.sha256 }}
-          sed -e "s/REPLACE_WITH_ACTUAL_SHA256/$SHA/" \
+          X86_64=${{ steps.sha256.outputs.x86_64 }}
+          AARCH64=${{ steps.sha256.outputs.aarch64 }}
+          MACOS_X86_64=${{ steps.sha256.outputs.macos_x86_64 }}
+          MACOS_AARCH64=${{ steps.sha256.outputs.macos_aarch64 }}
+          sed -e "s/REPLACE_X86_64_SHA256/$X86_64/" \
+              -e "s/REPLACE_AARCH64_SHA256/$AARCH64/" \
+              -e "s/REPLACE_MACOS_X86_64_SHA256/$MACOS_X86_64/" \
+              -e "s/REPLACE_MACOS_AARCH64_SHA256/$MACOS_AARCH64/" \
               -e "s/version #{version}/version \"$VERSION\"/" \
               packaging/homebrew/zorrow.rb > zorrow.rb
 
