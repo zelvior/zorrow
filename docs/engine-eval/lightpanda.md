@@ -55,7 +55,8 @@ our Chromium CDP connection if we drive it as a subprocess (or embed via FFI —
 
 ## Action items
 
-- [ ] Add `lightpanda` feature flag to `zorrow-backend-cdp`
+- [x] Add `lightpanda` feature flag to `zorrow-backend-cdp`
+- [x] `connect_lightpanda()` launches Lightpanda as subprocess + `/json/list` resolves `webSocketDebuggerUrl`
 - [ ] CI: install Lightpanda nightly, run CDP integration test against it
 - [ ] Document: "How to use Lightpanda instead of Chromium"
 - [ ] Evaluate: does Lightpanda's CDP subset cover our action set? (click, type, evaluate, screenshot=No)
