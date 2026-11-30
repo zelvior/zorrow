@@ -59,7 +59,7 @@ jobs:
 
       - name: Install target (cross-toolchain)
         if: matrix.method == 'cross-toolchain'
-        uses: taiki-e/setup-cross-toolchain-action@v3
+        uses: taiki-e/setup-cross-toolchain-action@v1.43.1
         with:
           target: ${{ matrix.target }}
 
