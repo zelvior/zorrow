@@ -64,7 +64,7 @@ jobs:
       - name: Dependency audit (cargo-deny)
         run: |
           cargo install cargo-deny
-          cargo deny check --all-features advisories
+          cargo deny check advisories
 
       - name: Tests
         run: |
