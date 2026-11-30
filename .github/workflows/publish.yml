@@ -1,0 +1,49 @@
+name: Publish to crates.io
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        type: boolean
+        description: "Run with --dry-run (no actual publish)"
+        default: true
+        required: false
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write  # for trusted publishing (if configured)
+
+jobs:
+  publish:
+    name: Publish workspace crates
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pinned toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+
+      - name: Check publish readiness
+        run: |
+          # Verify all crates have required metadata
+          for crate in crates/*/Cargo.toml; do
+            grep -q "description" "$crate" || { echo "Missing description in $crate"; exit 1; }
+            grep -q "repository" "$crate" || { echo "Missing repository in $crate"; exit 1; }
+            grep -q "license" "$crate" || { echo "Missing license in $crate"; exit 1; }
+          done
+          echo "All crates have required metadata"
+
+      - name: Publish dry-run
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run == 'true'
+        run: cargo publish --workspace --dry-run
+
+      - name: Publish for real
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.dry_run == 'false')
+        run: cargo publish --workspace
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
