@@ -38,7 +38,6 @@ jobs:
           category: cargo-audit
 
       - name: Run cargo-deny (advisories)
-        uses: EmbarkStudios/cargo-deny-action@v2
-        with:
-          command: check
-          arguments: --all-features advisories
+        run: |
+          cargo install cargo-deny
+          cargo deny check --all-features advisories
