@@ -62,6 +62,12 @@ surfaces were driven end-to-end on this machine. See
 [`docs/performance/baseline.md`](docs/performance/baseline.md) for measured
 size/startup numbers.
 
+**Tested with an AI coding agent:** the full agent surface (MCP + JSON-RPC +
+snapshot modes) was driven through **Claude Code CLI `2.1.112`** to confirm
+Zorrow works as a browser tool for an LLM agent, not just a human running the
+CLI. Every task below in "[Agent task log](#agent-task-log-measured-on-this-machine)"
+was executed by an AI agent against the binary on this exact hardware.
+
 ---
 
 ## Status — honest, measurable, no marketing claims
@@ -80,13 +86,13 @@ exists today:
 | Zorrow MCP server | `zorrow-mcp` | ✅ stdio transport; tools for page.open/observe/navigate/execute/close/current_url/context.create/list/remove/capabilities |
 | TypeScript SDK | `sdks/typescript` | ✅ `@modelcontextprotocol/sdk` StdioClientTransport wrapper |
 | Python SDK | `sdks/python` | ✅ `mcp` package StdioServerParameters wrapper |
-| JS bridge trait | `zorrow-quickjs-bridge` | ✅ stub interface (`JsBridge`) for future QuickJS-NG embedding |
+| JS bridge | `zorrow-quickjs-bridge` | ✅ `JsBridge` trait + `NoopBridge` default; real `QuickJsBridge` (rquickjs) behind default-off `quickjs` feature |
 | Resource budgets (bytes, nodes, timeouts) | `zorrow-core` | ✅ explicit, enforced |
 | Measured release binary (linux x86_64) | — | ✅ **~2.5 MiB+**, startup p50 **~2 ms** (CI-measured every push) |
 | CI (fmt · clippy · tests · release build · i686 check) | GitHub Actions | ✅ every commit |
 | CDP adapter (drive installed Chromium) | `zorrow-backend-cdp` | 🚧 one WebSocket session; screenshots, actions via JS injection |
 | OS webview adapter | `zorrow-backend-webview` | 🚧 navigation + evaluate_script; pool/headless pending |
-| JavaScript execution | — | ❌ QuickJS-NG not yet linked; trait ready for integration |
+| JavaScript execution | — | 🚧 `QuickJsBridge` (rquickjs/QuickJS-NG) implemented behind the default-off `quickjs` feature; the default build ships `NoopBridge` (honest `Unsupported`) |
 | CSS / layout / rendering | — | ❌ adapter-first; own engine is a long Phase 6 track |
 | GUI browser | — | ❌ Phase 3 |
 | Sessions, cookies, storage | — | ✅ cookies + IndexedDB default; disk persistence wired (`RuntimeConfig.storage_path` → `cookies.json` + `indexeddb.json`), restored on startup, flushed via `context.persist` |
@@ -147,7 +153,7 @@ of HTML.
 
 Zorrow's primary consumer is an AI agent, not a human clicking a mouse. The
 MCP server (`zorrow mcp`) gives Claude Code, Cursor, Zed, and any
-MCP-compatible client ten browser tools over stdio. Full setup with copy/paste
+MCP-compatible client eleven browser tools over stdio. Full setup with copy/paste
 config snippets for each tool:
 
 → [`docs/ai-agents.md`](docs/ai-agents.md)
@@ -170,7 +176,7 @@ SDK wrappers in `sdks/`.
 - CLI: `info`, `capabilities`, `fetch`, `snapshot`, `serve`, `mcp`
 
 **No, not yet (honest capability reporting, not silent degradation):**
-- JavaScript execution (QuickJS-NG bridge trait is ready; engine not linked)
+- JavaScript execution in the default build (engine not linked; `QuickJsBridge` exists behind the default-off `quickjs` feature — enabling it needs a C toolchain that can build QuickJS-NG, which this host's gcc 7.5 cannot)
 - CSS parsing / layout / visual rendering
 - **Screenshots** — ❌ Text backend has no rendering. CDP backend (Chromium) supports screenshots.
 - **Live screencast** — ❌ Not supported by any backend yet. Would require continuous rendering + streaming (CDP or webview).
@@ -188,6 +194,32 @@ startup p50 **2 ms** / p95 **3 ms** (method and environment disclosed in
 [`docs/performance/baseline.md`](docs/performance/baseline.md)). RAM and
 observation-size numbers land when their measurement harness does.
 
+## Agent task log (measured on this machine)
+
+Every row below was executed **by an AI coding agent (Claude Code CLI 2.1.112)**
+driving the `zorrow` release binary over its agent surfaces, on the 32-bit
+Atom / 2 GB box above. No human ran these. "Output" is the size of what the
+agent actually received back — the budgeted, machine-readable point of Zorrow.
+
+| # | Task (what the agent asked Zorrow to do) | Surface | Result | Output size |
+|---|---|---|---|---|
+| 1 | Report build/platform facts | CLI `info` | ✅ legacy-class i386 detected | ~50 B |
+| 2 | Get the honest capability matrix | CLI `capabilities` | ✅ 6 obs modes, `Full` network, `None` JS/CSS/render | ~380 B |
+| 3 | Fetch a page's text | CLI `fetch example.com` | ✅ extracted text | 158 B |
+| 4 | Observe `example.com` in all 6 modes | CLI `snapshot --mode …` | ✅ semantic 349 B · dom 189 B · text 225 B · accessibility 66 B · network 190 B · diff 0 B | 349 B max |
+| 5 | Observe a bigger page with a node budget | CLI `snapshot iana.org --mode dom --max-nodes 300` | ✅ 101 DOM nodes, budget respected | 5,284 B |
+| 6 | Open + observe a page | JSON-RPC `page.open` + `page.observe` | ✅ page id 1, semantic observation | 383 B |
+| 7 | Navigate with a redirect + read final URL | JSON-RPC `page.navigate` + `page.current_url` | ✅ `iana.org/domains/example` → `iana.org/help/example-domains` | 6.7 KB nav |
+| 8 | Attempt a click | JSON-RPC `page.execute {click}` | ✅ honest error: `ref 'l1' is not a navigable link` (text backend) | — |
+| 9 | List the MCP tools | MCP `tools/list` | ✅ 11 tools returned | ~1.5 KB |
+| 10 | Call an MCP tool | MCP `tools/call page.open` | ✅ page + context ids returned | 163 B |
+
+Per-operation latency on this Atom box is ~500 ms, dominated by DNS + TLS
+handshake over the network — not Zorrow's own work. Cold binary start is
+**~21 ms** on this machine (CI measures ~2 ms on a 2-core Linux runner, see
+[`docs/performance/baseline.md`](docs/performance/baseline.md)). Binary size:
+**2,559,132 bytes ≈ 2.44 MiB** (32-bit ELF).
+
 ## Architecture
 
 ```
@@ -202,7 +234,7 @@ observation-size numbers land when their measurement harness does.
 │           ├─ backend: text (HTTP+HTML5)      ✅                   │
 │           ├─ backend: CDP                  🚧 (WebSocket driver)  │
 │           ├─ backend: webview              🚧 (evaluate_script)   │
-│           ├─ bridge: quickjs-ng trait      ✅ (stub, no engine)   │
+│           ├─ bridge: quickjs-ng            ✅ stub · 🚧 engine    │
 │           └─ own component: compact DOM    ✅                     │
 ├────────────────────────────────────────────────────────────────────┤
 │ Layer 2 · Platform compat (arch/OS + legacy-class reporting) ✅   │
