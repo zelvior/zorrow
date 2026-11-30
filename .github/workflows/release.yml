@@ -1,0 +1,41 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and upload artifacts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pinned toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
+          rustup default 1.100.1
+
+      - name: Build release
+        run: cargo build --release --workspace
+
+      - name: Package artifacts
+        run: |
+          BIN=target/release/zorrow
+          VERSION=${GITHUB_REF_NAME#v}
+          tar -czf "zorrow-${VERSION}-x86_64-linux-gnu.tar.gz" -C target/release zorrow
+          sha256sum "zorrow-${VERSION}-x86_64-linux-gnu.tar.gz" > "zorrow-${VERSION}-x86_64-linux-gnu.tar.gz.sha256"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            zorrow-*-x86_64-linux-gnu.tar.gz
+            zorrow-*-x86_64-linux-gnu.tar.gz.sha256
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
