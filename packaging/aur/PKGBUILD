@@ -1,0 +1,22 @@
+# Maintainer: Zorrow Team <team@zorrow.dev>
+pkgname=zorrow
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="AI-native headless browser runtime for agent automation"
+arch=('x86_64')
+url="https://github.com/zelvior/zorrow"
+license=('GPL-3.0-or-later')
+depends=('gcc-libs' 'openssl')
+makedepends=('cargo' 'rust')
+source=("${pkgname}-${pkgver}.tar.gz::https://github.com/zelvior/zorrow/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('REPLACE_WITH_ACTUAL_SHA256')
+
+build() {
+  cd "${pkgname}-${pkgver}"
+  cargo build --release --workspace
+}
+
+package() {
+  cd "${pkgname}-${pkgver}"
+  install -Dm755 "target/release/zorrow" "${pkgdir}/usr/bin/zorrow"
+}

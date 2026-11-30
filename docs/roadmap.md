@@ -67,4 +67,5 @@ Status markers: ✅ done · 🚧 in progress · ❌ not started. Updated 2026-11
 - 🚧 Fuzzing: libFuzzer targets for HTML parse, semantic snapshot, JSON-RPC; weekly CI
 - 🚧 Security audit: cargo-audit weekly + on push/PR, SARIF upload to GitHub Security
 - 🚧 crates.io publish workflow (manual + on release); needs CARGO_REGISTRY_TOKEN secret
-- ❌ AUR, Homebrew, distro packages.
+- 🚧 Packaging CI: .deb, .rpm, Homebrew formula on release; templates in packaging/
+- ❌ AUR package (manual submission), distro native packages.
