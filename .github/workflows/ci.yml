@@ -77,14 +77,17 @@ jobs:
           done
           exit $CODE
 
-      - name: Add i686 target for legacy compat check
-        run: rustup target add i686-unknown-linux-gnu
+      - name: Add legacy targets
+        run: rustup target add i686-unknown-linux-gnu armv7-unknown-linux-gnueabihf
 
       - name: Release build (x86_64, size-optimized)
         run: cargo build --release --workspace
 
       - name: Check i686 compatibility build
         run: cargo check --target i686-unknown-linux-gnu --workspace
+
+      - name: Check ARMv7 compatibility build
+        run: cargo check --target armv7-unknown-linux-gnueabihf --workspace
 
       - name: Record Cargo.lock
         run: |
