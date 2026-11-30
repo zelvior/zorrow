@@ -194,9 +194,9 @@ Pick the backend your target content actually needs.
 | `page.observe` accessibility | ✅ Works | Minimal (role/tag/name from HTML) |
 | `page.observe` network | ✅ Works | Resources, status, bytes, content-type |
 | `page.observe` diff | ✅ Works | Diffs against an empty baseline on the first call (everything "added"), then against the prior snapshot |
-| `page.execute` click | ⚠️ Unsupported | Text backend has no click simulation |
+| `page.execute` click | ✅ Works | Navigates when the ref is a link (link target resolved from the snapshot); `Unsupported` otherwise — no click simulation |
 | `page.execute` evaluate_js | ✅ Works | Limited to `document.title`, `document.cookie`, `location.href`, etc. |
-| `page.execute` fill / type | ✅ Works | Tracks filled values per field ref_id |
+| `page.execute` fill / type / clear / select | ✅ Works | Tracks filled values per field ref_id (clear empties, select stores the chosen value) |
 | `page.execute` submit | ✅ Works | Method-aware: GET (query string) / POST (urlencoded body) |
 | `page.execute` scroll | ⚠️ Unsupported | No layout engine |
 | `page.current_url` | ✅ Works | Tracks URL after navigate |
