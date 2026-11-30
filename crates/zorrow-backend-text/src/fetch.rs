@@ -187,14 +187,10 @@ impl TextBackend {
             None => true,
         };
 
-        // Extract cookies from all Set-Cookie headers
+        // Extract cookies from all Set-Cookie headers, honoring Max-Age.
         if let Some(domain) = parsed.domain() {
-            for cookie_header in &set_cookie_headers {
-                if let Some(cookie_part) = cookie_header.split(';').next() {
-                    if let Some((name, value)) = cookie_part.split_once('=') {
-                        self.cookie_jar.set(domain, name.trim(), value.trim());
-                    }
-                }
+            for header in &set_cookie_headers {
+                self.apply_set_cookie(domain, header);
             }
         }
 
@@ -234,6 +230,46 @@ impl TextBackend {
             network_resources: net_resources,
             filled_values: HashMap::new(),
         })
+    }
+
+    /// Apply one `Set-Cookie` header. Honors `Max-Age` (and an empty value)
+    /// for deletion; other attributes are not honored yet (shortcut: Domain /
+    /// Path / Expires ignored, upgrade when cross-domain cookies matter).
+    fn apply_set_cookie(&mut self, domain: &str, header: &str) {
+        let mut name: Option<&str> = None;
+        let mut value: Option<&str> = None;
+        let mut max_age: Option<i64> = None;
+        for part in header.split(';') {
+            let part = part.trim();
+            if part.is_empty() {
+                continue;
+            }
+            match part.split_once('=') {
+                Some((k, v)) if name.is_none() => {
+                    name = Some(k.trim());
+                    value = Some(v.trim());
+                }
+                Some((k, v)) if k.eq_ignore_ascii_case("Max-Age") => {
+                    if let Ok(n) = v.trim().parse::<i64>() {
+                        max_age = Some(n);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let (Some(name), Some(value)) = (name, value) else {
+            return;
+        };
+        match max_age {
+            Some(n) if n <= 0 => {
+                // Explicit delete.
+                self.cookie_jar.remove(domain, name);
+            }
+            _ => {
+                // Session cookie (or a future expiry we don't track yet).
+                self.cookie_jar.set(domain, name, value);
+            }
+        }
     }
 
     fn page(&self, page: PageId) -> ZResult<&PageState> {
@@ -364,11 +400,23 @@ impl EngineAdapter for TextBackend {
                             state.revision,
                             request.max_bytes.min(max_text_bytes),
                         );
-                        let prev = state.prev_snapshot.clone().ok_or_else(|| {
-                            ZorrowError::Config(
-                                "no previous snapshot for diff - open page first".into(),
-                            )
-                        })?;
+                        // No prior snapshot: diff against an empty baseline,
+                        // so the first diff is "everything was added" rather
+                        // than an error.
+                        let prev = state.prev_snapshot.clone().unwrap_or_else(|| {
+                            zorrow_protocol::SemanticSnapshot {
+                                url: state.final_url.clone(),
+                                revision: 0,
+                                title: None,
+                                stats: Default::default(),
+                                headings: Vec::new(),
+                                links: Vec::new(),
+                                images: Vec::new(),
+                                forms: Vec::new(),
+                                controls: Vec::new(),
+                                text: None,
+                            }
+                        });
                         let diff = observe::build_diff_observation(
                             &state.final_url,
                             prev.revision,
@@ -456,6 +504,7 @@ impl EngineAdapter for TextBackend {
                 // - "document.title" → returns page title
                 // - "document.body.innerText" → returns all text
                 // - "window.location.href" → returns current URL
+                // - "document.cookie" → the page domain's cookies
                 // - "document.querySelector(...).click()" → not supported (no DOM mutation)
                 let state = self.page(page)?;
                 let result = match expression.trim() {
@@ -492,6 +541,21 @@ impl EngineAdapter for TextBackend {
                     }
                     "window.location.href" | "location.href" => {
                         serde_json::Value::String(state.final_url.clone())
+                    }
+                    "document.cookie" => {
+                        let cookies = Url::parse(&state.final_url)
+                            .ok()
+                            .and_then(|u| u.domain().map(str::to_string))
+                            .and_then(|domain| {
+                                self.cookie_jar.get_domain(&domain).map(|m| {
+                                    m.iter()
+                                        .map(|(k, v)| format!("{k}={v}"))
+                                        .collect::<Vec<_>>()
+                                        .join("; ")
+                                })
+                            })
+                            .unwrap_or_default();
+                        serde_json::Value::String(cookies)
                     }
                     "document.documentElement.outerHTML" => {
                         if let PageContent::Html { html, .. } = &state.content {

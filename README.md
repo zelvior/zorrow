@@ -171,7 +171,7 @@ SDK wrappers in `sdks/`.
 - Byte/node/depth budgets on every observation
 - Stable element references in observations (CDP backend targets them via `data-zorrow-ref` + `querySelector`; text backend reports refs and supports Fill/Type with tracked values, Submit with GET/POST)
 - Multi-context sessions: isolated cookies, IndexedDB, history per context
-- Cookie + IndexedDB persistence to disk, restored on startup (cookies sent/received per domain)
+- Cookie + IndexedDB persistence to disk, restored on startup (cookies sent/received per domain; `Max-Age` honored, `document.cookie` readable)
 - JSON-RPC 2.0 and MCP stdio servers
 - CLI: `info`, `capabilities`, `fetch`, `snapshot`, `serve`, `mcp`
 
