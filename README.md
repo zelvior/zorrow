@@ -169,9 +169,9 @@ SDK wrappers in `sdks/`.
 - HTML5 parsing (spec-grade tree builder, malformed-input repair)
 - Six observation modes: `semantic`, `dom`, `text`, `accessibility`, `network`, `diff`
 - Byte/node/depth budgets on every observation
-- Stable element references in observations (CDP backend targets them via `data-zorrow-ref` + `querySelector`; text backend reports refs but its actions return `unsupported` honestly)
+- Stable element references in observations (CDP backend targets them via `data-zorrow-ref` + `querySelector`; text backend reports refs and supports Fill/Type with tracked values, Submit with GET/POST)
 - Multi-context sessions: isolated cookies, IndexedDB, history per context
-- Cookie + IndexedDB persistence to disk, restored on startup
+- Cookie + IndexedDB persistence to disk, restored on startup (cookies sent/received per domain)
 - JSON-RPC 2.0 and MCP stdio servers
 - CLI: `info`, `capabilities`, `fetch`, `snapshot`, `serve`, `mcp`
 
@@ -181,7 +181,7 @@ SDK wrappers in `sdks/`.
 - **Screenshots** — ❌ Text backend has no rendering. CDP backend (Chromium) supports screenshots.
 - **Live screencast** — ❌ Not supported by any backend yet. Would require continuous rendering + streaming (CDP or webview).
 - **PDF export** — ❌ Not supported by text backend. CDP backend can print-to-PDF via Chromium.
-- Form interaction in the text backend (actions return `unsupported` honestly)
+- Full form interaction (click/type/select on controls) — text backend reports fields/values for Fill/Type, Submit does method-aware GET/POST
 
 The CDP backend (drive an installed Chromium) and webview backend (OS
 webview) cover the gaps; they ship separately and are opt-in because they
@@ -232,6 +232,9 @@ handshake over the network — not Zorrow's own work. Cold binary start is
 ├────────────────────────────────────────────────────────────────────┤
 │ Layer 1 · Engine — Engine Adapter API ✅                          │
 │           ├─ backend: text (HTTP+HTML5)      ✅                   │
+│           │  ├─ cookies per domain            ✅                   │
+│           │  ├─ form submit GET/POST          ✅                   │
+│           │  └─ filled field tracking         ✅                   │
 │           ├─ backend: CDP                  🚧 (WebSocket driver)  │
 │           ├─ backend: webview              🚧 (evaluate_script)   │
 │           ├─ bridge: quickjs-ng            ✅ stub · 🚧 engine    │
@@ -275,5 +278,5 @@ comparison.
 
 ## License
 
-GPL-3.0-or-later. Third-party dependencies are MIT/Apache-2.0 (audited in CI
-later via `cargo-deny`).
+GPL-3.0-or-later. Third-party dependencies are all permissive (MIT / Apache-2.0
+/ BSD / ISC); the license audit confirmed no GPL-incompatible licenses.

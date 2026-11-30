@@ -196,11 +196,12 @@ Pick the backend your target content actually needs.
 | `page.observe` diff | ⚠️ Needs prior snapshot | Returns "no previous snapshot" initially |
 | `page.execute` click | ⚠️ Unsupported | Text backend has no click simulation |
 | `page.execute` evaluate_js | ✅ Works | Limited to `document.title`, `location.href`, etc. |
-| `page.execute` fill / type | ⚠️ Unsupported | No form interaction in text backend |
+| `page.execute` fill / type | ✅ Works | Tracks filled values per field ref_id |
+| `page.execute` submit | ✅ Works | Method-aware: GET (query string) / POST (urlencoded body) |
 | `page.execute` scroll | ⚠️ Unsupported | No layout engine |
 | `page.current_url` | ✅ Works | Tracks URL after navigate |
 | `context.create` / `list` / `remove` | ✅ Works | Isolated cookie/storage sessions |
-| `context.capabilities` | ✅ Works | Honest capability matrix |
+| `context.capabilities` | ✅ Works | Honest capability matrix (storage: Partial) |
 | `context.persist` | ✅ Works | Cookies + IndexedDB to disk |
 | Screenshots | ❌ Not available | Requires CDP backend (Chromium) |
 | Full JavaScript | ❌ Not available | Requires CDP backend (Chromium) |

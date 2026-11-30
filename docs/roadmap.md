@@ -6,18 +6,24 @@ Status markers: ✅ done · 🚧 in progress · ❌ not started. Updated 2026-11
 - ✅ Repository structure, workspace, pinned toolchain (1.100.1)
 - ✅ Architecture docs, capability-report discipline, roadmap
 - ✅ CI: fmt + clippy -D warnings + tests + size-optimized release build
-- 🚧 Dependency license audit (cargo-deny later)
+- ✅ Dependency license audit (all ~160 external deps permissive: MIT/Apache-2.0/BSD/ISC;
+  `r-efi` uses its MIT/Apache alternative, `webpki-roots` is CDLA-Permissive —
+  no GPL-incompatible licenses)
 
 ## Phase 1 — Browser Runtime 🚧
 - ✅ Engine adapter trait, pages, navigation, honest capabilities
 - ✅ Semantic/dom/text observations with budgets and stable refs
 - ✅ Sessions, cookies, storage, history
-  - ✅ CookieJar in `zorrow-core` + wired into `text` backend
+  - ✅ CookieJar in `zorrow-core` + wired into `text` backend (cookies sent/received per domain)
   - ✅ Multi-context runtime crate (`zorrow-runtime`): contexts, history, IndexedDB storage (default), cookie manager
-  - 🚧 Persistence to disk (JSON serialization ready), cross-context isolation hardening
+  - ✅ Persistence to disk (JSON serialization ready), cross-context isolation hardening
+- ✅ Text backend: method-aware form submit (GET/POST with urlencoded body) + tracked filled field values
 
 ## Phase 2 — First Browser Backend(s) 🚧
 - ✅ `text` backend (HTTP + HTML5 parse; static pages)
+  - ✅ Cookies sent/received per domain (storage: Partial)
+  - ✅ Form submit with method awareness (GET query string / POST urlencoded body)
+  - ✅ Filled field tracking for form submission
 - 🚧 CDP adapter: drive installed Chromium, lean `headless_shell` builds, and
   Lightpanda (process-isolated, AGPL-safe) — one adapter, three engines
   (see docs/engine-strategy.md)
@@ -35,13 +41,14 @@ Status markers: ✅ done · 🚧 in progress · ❌ not started. Updated 2026-11
 - GUI stack decision comes *after* the adapter/runtime core is proven.
 
 ## Phase 4 — AI Agent Runtime 🚧
-- 🚧 Protocol types done (observations, refs, actions, JSON-RPC envelope)
-- 🚧 JSON-RPC server (stdio, page.open/observe/close/currentUrl/navigate/execute), MCP server ✅ (`zorrow-mcp` crate, multi-context sessions, stdio transport), TypeScript SDK ✅ (`sdks/typescript`, `@modelcontextprotocol/sdk`), Python SDK ✅ (`sdks/python`, `mcp` package)
+- ✅ Protocol types done (observations, refs, actions, JSON-RPC envelope)
+- ✅ JSON-RPC server (stdio, page.open/observe/close/currentUrl/navigate/execute), MCP server ✅ (`zorrow-mcp` crate, multi-context sessions, stdio transport), TypeScript SDK ✅ (`sdks/typescript`, `@modelcontextprotocol/sdk`), Python SDK ✅ (`sdks/python`, `mcp` package)
 - 🚧 Action execution + verification
   - ✅ WebView backend: JS injection for click/type/fill/clear/select/hover/scroll/press/submit/navigate/evaluate
   - ✅ Stable ref injection (`data-zorrow-ref`) via JavaScript on observe
   - ✅ CDP action execution via JS injection; `Verified` results for form actions (type/fill/clear/select)
-- ✅ Text backend: Accessibility (ARIA roles/names), Network (fetch metadata + resource summary), Diff (semantic snapshot comparison) — new protocol types added; CDP/WebSocket pending
+  - ✅ Text backend: Accessibility (ARIA roles/names), Network (fetch metadata + resource summary), Diff (semantic snapshot comparison) — new protocol types added
+  - ✅ Text backend: method-aware form submit (GET/POST) with filled field tracking
 
 ## Phase 5 — Legacy Compatibility 🚧
 - ✅ Platform reporting and legacy-class classification
