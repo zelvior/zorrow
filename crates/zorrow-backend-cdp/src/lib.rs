@@ -243,22 +243,7 @@ impl CdpBackend {
         })?;
         let resp = String::from_utf8_lossy(&buf);
         let body = resp.split("\r\n\r\n").nth(1).unwrap_or("");
-
-        let targets: Vec<Value> = serde_json::from_str(body)
-            .map_err(|e| ZorrowError::Network(format!("parse CDP /json/list failed: {e}")))?;
-        for target in &targets {
-            if let Some(ws) = target.get("webSocketDebuggerUrl").and_then(|v| v.as_str()) {
-                let ws = ws.trim();
-                if !ws.is_empty() && ws != "null" {
-                    return Url::parse(ws).map_err(|e| {
-                        ZorrowError::Network(format!("bad webSocketDebuggerUrl '{ws}': {e}"))
-                    });
-                }
-            }
-        }
-        Err(ZorrowError::Network(
-            "no CDP target with webSocketDebuggerUrl found".into(),
-        ))
+        parse_websocket_debugger_url(body)
     }
 
     async fn send_command(&self, method: &str, params: Option<Value>) -> ZResult<Value> {
@@ -587,6 +572,27 @@ impl EngineAdapter for CdpBackend {
     }
 }
 
+/// Pure, hermetic: extract the first usable `webSocketDebuggerUrl` from a
+/// CDP `/json/list` HTTP body. Split out so the parsing can be unit-tested
+/// without a live DevTools endpoint.
+fn parse_websocket_debugger_url(body: &str) -> ZResult<Url> {
+    let targets: Vec<Value> = serde_json::from_str(body)
+        .map_err(|e| ZorrowError::Network(format!("parse CDP /json/list failed: {e}")))?;
+    for target in &targets {
+        if let Some(ws) = target.get("webSocketDebuggerUrl").and_then(|v| v.as_str()) {
+            let ws = ws.trim();
+            if !ws.is_empty() && ws != "null" {
+                return Url::parse(ws).map_err(|e| {
+                    ZorrowError::Network(format!("bad webSocketDebuggerUrl '{ws}': {e}"))
+                });
+            }
+        }
+    }
+    Err(ZorrowError::Network(
+        "no CDP target with webSocketDebuggerUrl found".into(),
+    ))
+}
+
 /// Build JavaScript for CDP action execution.
 fn build_cdp_action_script(action: &Action) -> String {
     use zorrow_protocol::Action;
@@ -695,5 +701,27 @@ mod tests {
         assert_eq!(caps.backend_id, "cdp");
         assert!(caps.screenshots);
         assert!(caps.form_interaction);
+    }
+
+    #[test]
+    fn json_list_parses_first_websocket_url() {
+        let body = r#"[
+            {"type":"browser","webSocketDebuggerUrl":null},
+            {"type":"page","webSocketDebuggerUrl":"ws://127.0.0.1:9222/devtools/page/ABC"}
+        ]"#;
+        let ws = parse_websocket_debugger_url(body).expect("parse");
+        assert_eq!(ws.as_str(), "ws://127.0.0.1:9222/devtools/page/ABC");
+    }
+
+    #[test]
+    fn json_list_without_websocket_url_is_honest_error() {
+        let body = r#"[{"type":"page"}]"#;
+        assert!(parse_websocket_debugger_url(body).is_err());
+    }
+
+    #[test]
+    fn json_list_rejects_bad_url() {
+        let body = r#"[{"webSocketDebuggerUrl":"not a url"}]"#;
+        assert!(parse_websocket_debugger_url(body).is_err());
     }
 }
