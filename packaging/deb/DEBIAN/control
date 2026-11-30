@@ -1,0 +1,12 @@
+Package: zorrow
+Version: 0.1.0
+Section: utils
+Priority: optional
+Architecture: amd64
+Depends: libc6 (>= 2.31), libssl3 (>= 3.0.0)
+Maintainer: Zorrow Team <team@zorrow.dev>
+Description: AI-native headless browser runtime for agent automation
+ Zorrow fetches pages, parses HTML5, and emits compact, byte-budgeted,
+ machine-readable observations that AI agents consume over MCP, JSON-RPC,
+ the CLI, or the Python/TypeScript SDKs.
+Homepage: https://github.com/zelvior/zorrow
