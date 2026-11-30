@@ -9,33 +9,118 @@ permissions:
   contents: write
 
 jobs:
-  release:
-    name: Build and upload artifacts
-    runs-on: ubuntu-latest
+  # One matrix row per target. musl builds are fully static (run on ancient
+  # glibc distros); gnu builds are lighter; rustls-only TLS means no system
+  # OpenSSL is linked, so every target cross-builds cleanly.
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-latest
+            method: cross-toolchain
+          - target: i686-unknown-linux-gnu
+            runner: ubuntu-latest
+            method: cross-toolchain
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-latest
+            method: cross-toolchain
+          - target: x86_64-unknown-linux-musl
+            runner: ubuntu-latest
+            method: cross
+          - target: i686-unknown-linux-musl
+            runner: ubuntu-latest
+            method: cross
+          - target: aarch64-unknown-linux-musl
+            runner: ubuntu-latest
+            method: cross
+          - target: x86_64-pc-windows-msvc
+            runner: windows-latest
+            method: native
+          - target: i686-pc-windows-msvc
+            runner: windows-latest
+            method: native
+          - target: x86_64-apple-darwin
+            runner: macos-latest
+            method: native
+          - target: aarch64-apple-darwin
+            runner: macos-latest
+            method: native
     steps:
       - uses: actions/checkout@v4
 
       - name: Install pinned toolchain
         run: |
-          rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
+          rustup toolchain install 1.100.1 --profile minimal
           rustup default 1.100.1
 
-      - name: Build release
-        run: cargo build --release --workspace
+      - name: Install target (cross-toolchain)
+        if: matrix.method == 'cross-toolchain'
+        uses: taiki-e/setup-cross-toolchain-action@v3
+        with:
+          target: ${{ matrix.target }}
 
-      - name: Package artifacts
+      - name: Install target (native)
+        if: matrix.method == 'native'
+        run: rustup target add ${{ matrix.target }}
+
+      - name: Install cross (musl, Docker)
+        if: matrix.method == 'cross'
+        run: cargo install cross --locked
+
+      - name: Build
+        if: matrix.method == 'cross'
+        run: cross build --release --bin zorrow --target ${{ matrix.target }}
+
+      - name: Build
+        if: matrix.method != 'cross'
+        run: cargo build --release --bin zorrow --target ${{ matrix.target }}
+
+      - name: Package artifact
+        shell: bash
         run: |
-          BIN=target/release/zorrow
           VERSION=${GITHUB_REF_NAME#v}
-          tar -czf "zorrow-${VERSION}-x86_64-linux-gnu.tar.gz" -C target/release zorrow
-          sha256sum "zorrow-${VERSION}-x86_64-linux-gnu.tar.gz" > "zorrow-${VERSION}-x86_64-linux-gnu.tar.gz.sha256"
+          TGT=${{ matrix.target }}
+          OUT=target/${TGT}/release
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            ART="zorrow-${VERSION}-${TGT}.zip"
+            powershell -NoProfile -Command "Compress-Archive -Path '$OUT\zorrow.exe' -DestinationPath 'zorrow-${VERSION}-${TGT}.zip'"
+            powershell -NoProfile -Command "(Get-FileHash 'zorrow-${VERSION}-${TGT}.zip' -Algorithm SHA256).Hash.ToLower() + '  zorrow-${VERSION}-${TGT}.zip'" > "${ART}.sha256"
+          else
+            ART="zorrow-${VERSION}-${TGT}.tar.gz"
+            tar -czf "$ART" -C "$OUT" zorrow
+            sha256sum "$ART" > "${ART}.sha256"
+          fi
+          ls -la "$ART"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: |
+            zorrow-*.tar.gz
+            zorrow-*.zip
+            zorrow-*.sha256
+
+  release:
+    name: Create GitHub Release
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Flatten artifacts
+        run: find artifacts -type f \( -name 'zorrow-*' \) -exec cp {} . \;
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            zorrow-*-x86_64-linux-gnu.tar.gz
-            zorrow-*-x86_64-linux-gnu.tar.gz.sha256
+          files: zorrow-*
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
