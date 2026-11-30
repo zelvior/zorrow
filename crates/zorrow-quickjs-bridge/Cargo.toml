@@ -13,3 +13,12 @@ workspace = true
 [dependencies]
 zorrow-core = { workspace = true }
 serde_json = { workspace = true }
+
+# QuickJS-NG engine is optional and off by default so the build stays green
+# on legacy 32-bit toolchains that cannot compile the vendored C engine.
+# `parallel` makes rquickjs `Context` Send + Sync (required by `JsBridge`).
+rquickjs = { version = "0.11.0", optional = true, default-features = false, features = ["std", "parallel"] }
+
+[features]
+default = []
+quickjs = ["dep:rquickjs"]
