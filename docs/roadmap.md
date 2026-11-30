@@ -14,7 +14,7 @@ Status markers: ✅ done · 🚧 in progress · ❌ not started. Updated 2026-11
 - ✅ Engine adapter trait, pages, navigation, honest capabilities
 - ✅ Semantic/dom/text observations with budgets and stable refs
 - ✅ Sessions, cookies, storage, history
-  - ✅ CookieJar in `zorrow-core` + wired into `text` backend (cookies sent/received per domain)
+  - ✅ CookieJar in `zorrow-core` + wired into `text` backend (cookies sent/received per domain; `Max-Age` honored, `document.cookie` readable)
   - ✅ Multi-context runtime crate (`zorrow-runtime`): contexts, history, IndexedDB storage (default), cookie manager
   - ✅ Persistence to disk (JSON serialization ready), cross-context isolation hardening
 - ✅ Text backend: method-aware form submit (GET/POST with urlencoded body) + tracked filled field values
@@ -47,7 +47,7 @@ Status markers: ✅ done · 🚧 in progress · ❌ not started. Updated 2026-11
   - ✅ WebView backend: JS injection for click/type/fill/clear/select/hover/scroll/press/submit/navigate/evaluate
   - ✅ Stable ref injection (`data-zorrow-ref`) via JavaScript on observe
   - ✅ CDP action execution via JS injection; `Verified` results for form actions (type/fill/clear/select)
-  - ✅ Text backend: Accessibility (ARIA roles/names), Network (fetch metadata + resource summary), Diff (semantic snapshot comparison) — new protocol types added
+  - ✅ Text backend: Accessibility (ARIA roles/names), Network (fetch metadata + resource summary), Diff (empty-baseline on first call, then prior-snapshot diff) — new protocol types added
   - ✅ Text backend: method-aware form submit (GET/POST) with filled field tracking
 
 ## Phase 5 — Legacy Compatibility 🚧
