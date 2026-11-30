@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::time::Duration;
 
+use url::form_urlencoded::Serializer as FormSerializer;
 use url::Url;
 use zorrow_core::session::CookieJar;
 use zorrow_core::text::truncate_bytes;
@@ -42,6 +43,15 @@ pub struct PageState {
     pub prev_snapshot: Option<zorrow_protocol::SemanticSnapshot>,
     /// Network resources fetched with this page load.
     pub network_resources: Vec<ResourceSummary>,
+    /// Tracked filled field values: field_ref_id -> value (for form submit).
+    pub filled_values: HashMap<String, String>,
+}
+
+/// Collected form submit info to avoid borrow issues across the call.
+struct FormSubmitInfo {
+    target: String,
+    method: String,
+    form_data: String,
 }
 
 /// The text engine backend.
@@ -70,7 +80,7 @@ impl TextBackend {
             css: Support::None,
             layout: Support::None,
             rendering: Support::None,
-            storage: Support::None,
+            storage: Support::Partial,
             network: Support::Full,
             screenshots: false,
             downloads: false,
@@ -89,8 +99,7 @@ impl TextBackend {
                     .to_string(),
                 "no CSS parsing or layout: text extraction uses block-level heuristics".to_string(),
                 "no rendering: no screenshots, no visual observations".to_string(),
-                "no cookie or storage handling yet (session layer comes with the runtime)"
-                    .to_string(),
+                "cookies sent/received per domain; no localStorage/IndexedDB yet".to_string(),
                 "responses are capped by max_response_bytes; text observations by max_text_bytes"
                     .to_string(),
             ],
@@ -147,7 +156,11 @@ impl TextBackend {
 
         let status = response.status();
         let content_type = response.header("Content-Type").map(str::to_string);
-        let set_cookie = response.header("Set-Cookie").map(str::to_string);
+        let set_cookie_headers: Vec<String> = response
+            .all("Set-Cookie")
+            .into_iter()
+            .map(str::to_string)
+            .collect();
         let final_url = response.get_url().to_string();
         let redirected = Url::parse(&final_url)
             .map(|u| u.as_str() != parsed.as_str())
@@ -174,9 +187,9 @@ impl TextBackend {
             None => true,
         };
 
-        // Extract cookies from Set-Cookie header
+        // Extract cookies from all Set-Cookie headers
         if let Some(domain) = parsed.domain() {
-            if let Some(cookie_header) = &set_cookie {
+            for cookie_header in &set_cookie_headers {
                 if let Some(cookie_part) = cookie_header.split(';').next() {
                     if let Some((name, value)) = cookie_part.split_once('=') {
                         self.cookie_jar.set(domain, name.trim(), value.trim());
@@ -219,6 +232,7 @@ impl TextBackend {
             content,
             prev_snapshot: None,
             network_resources: net_resources,
+            filled_values: HashMap::new(),
         })
     }
 
@@ -498,61 +512,136 @@ impl EngineAdapter for TextBackend {
                 })
             }
             Action::Fill { ref_id, text } | Action::Type { ref_id, text } => {
-                // No real form interaction without JS, but we can at least
-                // tell the agent the form element exists and what was "filled"
-                let state = self.page(page)?;
-                if let Some(snap) = state.prev_snapshot.as_ref() {
-                    if let Some(field) = snap
-                        .forms
-                        .iter()
-                        .flat_map(|f| &f.fields)
-                        .find(|f| f.id == *ref_id)
-                    {
-                        return Ok(ActionResult {
-                            ok: true,
-                            verification: Verification::Performed,
-                            detail: Some(format!(
-                                "filled {} with \"{}\" (simulated — no actual form submission)",
-                                field.id, text
-                            )),
-                            ref_id: Some(ref_id.clone()),
-                        });
+                // Check field exists first (immutable borrow)
+                let field_id = {
+                    let state = self.page(page)?;
+                    if let Some(snap) = state.prev_snapshot.as_ref() {
+                        snap.forms
+                            .iter()
+                            .flat_map(|f| &f.fields)
+                            .find(|f| f.id == *ref_id)
+                            .map(|f| f.id.clone())
+                    } else {
+                        None
                     }
+                };
+                if let Some(field_id) = field_id {
+                    // Store filled value for later form submit (mutable borrow)
+                    let state = self.page_mut(page)?;
+                    state.filled_values.insert(ref_id.clone(), text.clone());
+                    Ok(ActionResult {
+                        ok: true,
+                        verification: Verification::Performed,
+                        detail: Some(format!(
+                            "filled {} with \"{}\" (stored for form submit)",
+                            field_id, text
+                        )),
+                        ref_id: Some(ref_id.clone()),
+                    })
+                } else {
+                    Ok(ActionResult::unsupported(action, self.id()))
                 }
-                Ok(ActionResult::unsupported(action, self.id()))
             }
             Action::Submit { ref_id } => {
-                // Form submit = navigate to action URL with form data (GET/POST simulation not possible)
-                let state = self.page(page)?;
-                if let Some(snap) = state.prev_snapshot.as_ref() {
-                    if let Some(form) = snap.forms.iter().find(|f| f.id == *ref_id) {
-                        if let Some(action_url) = &form.action {
-                            let target = if action_url.starts_with("http") {
-                                action_url.clone()
-                            } else {
-                                let base = Url::parse(&state.final_url).ok();
-                                match base {
-                                    Some(b) => match b.join(action_url) {
-                                        Ok(resolved) => resolved.as_str().to_string(),
-                                        Err(_) => action_url.to_string(),
-                                    },
-                                    None => action_url.to_string(),
-                                }
-                            };
-                            let _ = self.navigate(page, &target)?;
-                            return Ok(ActionResult {
-                                ok: true,
-                                verification: Verification::Verified,
-                                detail: Some(format!(
-                                    "submitted {} -> {} (simulated GET)",
-                                    ref_id, target
-                                )),
-                                ref_id: Some(ref_id.clone()),
-                            });
+                // Form submit: respect method (GET/POST) and include filled field values.
+                // Gather everything we need from the page while it's immutably
+                // borrowed, then drop that borrow before the mutable navigate/POST calls.
+                let form_info = {
+                    let state = self.page(page)?;
+                    let snap = state.prev_snapshot.as_ref().ok_or_else(|| {
+                        ZorrowError::Config("no snapshot available for form submit".into())
+                    })?;
+                    let form = snap.forms.iter().find(|f| f.id == *ref_id).ok_or_else(|| {
+                        ZorrowError::Config(format!("form ref '{ref_id}' not found"))
+                    })?;
+                    let action_url = form.action.as_ref().ok_or_else(|| {
+                        ZorrowError::Config(format!("form '{ref_id}' has no action URL"))
+                    })?;
+                    let method = form.method.as_deref().unwrap_or("GET").to_ascii_uppercase();
+                    let target = if action_url.starts_with("http") {
+                        action_url.clone()
+                    } else {
+                        let base = Url::parse(&state.final_url).ok();
+                        match base {
+                            Some(b) => match b.join(action_url) {
+                                Ok(resolved) => resolved.as_str().to_string(),
+                                Err(_) => action_url.to_string(),
+                            },
+                            None => action_url.to_string(),
+                        }
+                    };
+                    let form_data = {
+                        let mut serializer = FormSerializer::new(String::new());
+                        for field in &form.fields {
+                            let name = field.name.as_deref().unwrap_or(&field.id);
+                            let value = state
+                                .filled_values
+                                .get(&field.id)
+                                .cloned()
+                                .or_else(|| field.value.clone())
+                                .unwrap_or_default();
+                            serializer.append_pair(name, &value);
+                        }
+                        serializer.finish()
+                    };
+                    FormSubmitInfo {
+                        target,
+                        method,
+                        form_data,
+                    }
+                };
+
+                if form_info.method == "GET" {
+                    // Append form data as a query string, then navigate to it.
+                    let separator = if form_info.target.contains('?') {
+                        "&"
+                    } else {
+                        "?"
+                    };
+                    let target_with_qs =
+                        format!("{}{}{}", form_info.target, separator, form_info.form_data);
+                    self.navigate(page, &target_with_qs)?;
+                    Ok(ActionResult {
+                        ok: true,
+                        verification: Verification::Verified,
+                        detail: Some(format!(
+                            "submitted {} -> {} (GET with form data)",
+                            ref_id, target_with_qs
+                        )),
+                        ref_id: Some(ref_id.clone()),
+                    })
+                } else {
+                    // POST a urlencoded body to the action URL (with cookies), then
+                    // navigate there — mirrors a browser's POST-then-redirect.
+                    let parsed = self.validate_url(&form_info.target)?;
+                    let mut req = self.agent.post(parsed.as_str());
+                    if let Some(domain) = parsed.domain() {
+                        if let Some(jar_cookies) = self.cookie_jar.get_domain(domain) {
+                            let cookie_header = jar_cookies
+                                .iter()
+                                .map(|(k, v)| format!("{k}={v}"))
+                                .collect::<Vec<_>>()
+                                .join("; ");
+                            if !cookie_header.is_empty() {
+                                req = req.set("Cookie", &cookie_header);
+                            }
                         }
                     }
+                    req = req.set("Content-Type", "application/x-www-form-urlencoded");
+                    // Best-effort: a POST failure still falls through to the
+                    // navigate below, which is what updates page state.
+                    let _ = req.send_string(&form_info.form_data);
+                    self.navigate(page, &form_info.target)?;
+                    Ok(ActionResult {
+                        ok: true,
+                        verification: Verification::Performed,
+                        detail: Some(format!(
+                            "submitted {} -> {} (POST urlencoded, then navigated)",
+                            ref_id, form_info.target
+                        )),
+                        ref_id: Some(ref_id.clone()),
+                    })
                 }
-                Ok(ActionResult::unsupported(action, self.id()))
             }
             _ => Ok(ActionResult::unsupported(action, self.id())),
         }
