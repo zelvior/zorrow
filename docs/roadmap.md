@@ -64,4 +64,5 @@ Status markers: ✅ done · 🚧 in progress · ❌ not started. Updated 2026-11
 ## Phase 7 — Production Readiness 🚧
 - ✅ cargo-deny CI step (advisories + yanked deps); config in `.config/cargo-deny.toml`
 - 🚧 Release automation: tag-triggered workflow builds tarball + sha256, creates GitHub Release
-- ❌ Security audit, fuzzing, packages (crates.io, AUR, Homebrew, distro).
+- 🚧 Fuzzing: libFuzzer targets for HTML parse, semantic snapshot, JSON-RPC; weekly CI
+- ❌ Security audit, packages (crates.io, AUR, Homebrew, distro).
