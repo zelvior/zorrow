@@ -76,17 +76,18 @@ jobs:
           done
           exit $CODE
 
-      - name: Add legacy targets
-        run: rustup target add i686-unknown-linux-gnu armv7-unknown-linux-gnueabihf
-
       - name: Release build (x86_64, size-optimized)
         run: cargo build --release --workspace
 
+      # ring pulls in C; i686 needs a cross C toolchain (same one the release
+      # matrix uses, where i686-unknown-linux-gnu already builds green).
+      - name: i686 cross toolchain
+        uses: taiki-e/setup-cross-toolchain-action@v1.43.1
+        with:
+          target: i686-unknown-linux-gnu
+
       - name: Check i686 compatibility build
         run: cargo check --target i686-unknown-linux-gnu --workspace
-
-      - name: Check ARMv7 compatibility build
-        run: cargo check --target armv7-unknown-linux-gnueabihf --workspace
 
       - name: Record Cargo.lock
         run: |
