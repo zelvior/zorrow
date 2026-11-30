@@ -66,4 +66,5 @@ Status markers: ✅ done · 🚧 in progress · ❌ not started. Updated 2026-11
 - 🚧 Release automation: tag-triggered workflow builds tarball + sha256, creates GitHub Release
 - 🚧 Fuzzing: libFuzzer targets for HTML parse, semantic snapshot, JSON-RPC; weekly CI
 - 🚧 Security audit: cargo-audit weekly + on push/PR, SARIF upload to GitHub Security
-- ❌ Packages (crates.io, AUR, Homebrew, distro).
+- 🚧 crates.io publish workflow (manual + on release); needs CARGO_REGISTRY_TOKEN secret
+- ❌ AUR, Homebrew, distro packages.
