@@ -63,7 +63,8 @@ Status markers: ✅ done · 🚧 in progress · ❌ not started. Updated 2026-11
 
 ## Phase 7 — Production Readiness 🚧
 - ✅ cargo-deny CI step (advisories + yanked deps); config in `.config/cargo-deny.toml`
-- 🚧 Release automation: tag-triggered workflow builds tarball + sha256, creates GitHub Release
+- ✅ Multi-arch release automation: 10-target matrix (musl/gnu/win/mac, x86_64/i686/aarch64), rustls-only TLS, SHA256, GitHub Release
+- ✅ One-line installers: `scripts/install.sh` (Linux/macOS), `scripts/install.ps1` (Windows) — auto-detect platform, prefer static musl
 - 🚧 Fuzzing: libFuzzer targets for HTML parse, semantic snapshot, JSON-RPC; weekly CI
 - 🚧 Security audit: cargo-audit weekly + on push/PR, SARIF upload to GitHub Security
 - 🚧 crates.io publish workflow (manual + on release); needs CARGO_REGISTRY_TOKEN secret
