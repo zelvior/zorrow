@@ -215,9 +215,50 @@ impl CdpBackend {
     }
 
     async fn get_websocket_debugger_url(&self, http_url: &Url) -> ZResult<Url> {
-        // For simplicity, assume the CDP URL is already a WebSocket URL
-        // In production, fetch /json/list and pick a page target
-        Ok(http_url.clone())
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpStream;
+
+        // DevTools HTTP endpoint is plaintext on localhost; a raw GET over a
+        // socket avoids pulling an HTTP client just to fetch /json/list.
+        let host = http_url
+            .host_str()
+            .ok_or_else(|| ZorrowError::Network("CDP URL has no host".into()))?
+            .to_string();
+        let port = http_url.port().unwrap_or(80);
+        let addr = format!("{host}:{port}");
+
+        let mut stream = TcpStream::connect(&addr).await.map_err(|e| {
+            ZorrowError::Network(format!("connect to CDP http endpoint {addr} failed: {e}"))
+        })?;
+        let request =
+            format!("GET /json/list HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+        stream
+            .write_all(request.as_bytes())
+            .await
+            .map_err(|e| ZorrowError::Network(format!("write to CDP http endpoint failed: {e}")))?;
+
+        let mut buf = Vec::new();
+        stream.read_to_end(&mut buf).await.map_err(|e| {
+            ZorrowError::Network(format!("read from CDP http endpoint failed: {e}"))
+        })?;
+        let resp = String::from_utf8_lossy(&buf);
+        let body = resp.split("\r\n\r\n").nth(1).unwrap_or("");
+
+        let targets: Vec<Value> = serde_json::from_str(body)
+            .map_err(|e| ZorrowError::Network(format!("parse CDP /json/list failed: {e}")))?;
+        for target in &targets {
+            if let Some(ws) = target.get("webSocketDebuggerUrl").and_then(|v| v.as_str()) {
+                let ws = ws.trim();
+                if !ws.is_empty() && ws != "null" {
+                    return Url::parse(ws).map_err(|e| {
+                        ZorrowError::Network(format!("bad webSocketDebuggerUrl '{ws}': {e}"))
+                    });
+                }
+            }
+        }
+        Err(ZorrowError::Network(
+            "no CDP target with webSocketDebuggerUrl found".into(),
+        ))
     }
 
     async fn send_command(&self, method: &str, params: Option<Value>) -> ZResult<Value> {
