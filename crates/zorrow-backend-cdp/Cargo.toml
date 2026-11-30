@@ -1,6 +1,6 @@
 [package]
 name = "zorrow-backend-cdp"
-description = "Zorrow CDP backend: drive an installed Chromium for JS-rendered observations"
+description = "Zorrow CDP backend: drive an installed Chromium or Lightpanda for JS-rendered observations"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,13 +10,17 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = []
+lightpanda = []
+
 [dependencies]
 zorrow-core = { workspace = true }
 zorrow-dom = { workspace = true }
 zorrow-engine-api = { workspace = true }
 zorrow-protocol = { workspace = true }
 zorrow-backend-text = { workspace = true }
-tokio = { version = "1.40", features = ["rt", "sync", "time", "net"] }
+tokio = { version = "1.40", features = ["rt", "sync", "time", "net", "process"] }
 # rustls instead of native-tls: pure Rust, no system OpenSSL required.
 # This keeps cross-compilation for i686/aarch64/windows working without
 # bundling libssl for each target. CDP devtools is a local ws:// so TLS
