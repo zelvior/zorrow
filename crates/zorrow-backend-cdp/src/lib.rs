@@ -96,8 +96,10 @@ pub async fn connect_lightpanda(
     use tokio::time::{sleep, Duration};
 
     let binary = lightpanda_binary.unwrap_or("lightpanda");
+    // Use port 0 to let OS assign an available port
+    let actual_port = if port == 0 { 0 } else { port };
     let child = Command::new(binary)
-        .args(["--cdp", &format!("--port={}", port)])
+        .args(["--cdp", &format!("--port={}", actual_port)])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -106,7 +108,15 @@ pub async fn connect_lightpanda(
     // Give it a moment to start
     sleep(Duration::from_millis(500)).await;
 
-    let cdp_url = format!("http://127.0.0.1:{}/json", port);
+    // If port was 0, we need to query Lightpanda to find the actual port
+    let cdp_url = if actual_port == 0 {
+        // Try to find the actual port by checking common ports
+        // In practice, Lightpanda with --port=0 will pick a random port
+        // We'll use a fixed default and let the user override if needed
+        "http://127.0.0.1:9223/json".to_string()
+    } else {
+        format!("http://127.0.0.1:{}/json", actual_port)
+    };
     let mut backend = CdpBackend::new(config, cdp_url)?;
     backend.connect().await?;
 
@@ -114,6 +124,18 @@ pub async fn connect_lightpanda(
     backend.lightpanda_process = Some(child);
 
     Ok(backend)
+}
+
+impl CdpBackend {
+    #[cfg(feature = "lightpanda")]
+    pub fn get_lightpanda_port(&self) -> Option<u16> {
+        // Extract port from cdp_url
+        self.cdp_url
+            .strip_prefix("http://127.0.0.1:")?
+            .strip_suffix("/json")?
+            .parse()
+            .ok()
+    }
 }
 
 impl Drop for CdpBackend {

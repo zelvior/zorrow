@@ -31,6 +31,7 @@ zorrow-protocol = { version = "0.1.0", path = "crates/zorrow-protocol" }
 zorrow-dom = { version = "0.1.0", path = "crates/zorrow-dom" }
 zorrow-engine-api = { version = "0.1.0", path = "crates/zorrow-engine-api" }
 zorrow-backend-text = { version = "0.1.0", path = "crates/zorrow-backend-text" }
+zorrow-backend-cdp = { version = "0.1.0", path = "crates/zorrow-backend-cdp" }
 zorrow-mcp = { version = "0.1.0", path = "crates/zorrow-mcp" }
 zorrow-runtime = { version = "0.1.0", path = "crates/zorrow-runtime" }
 

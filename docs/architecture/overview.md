@@ -8,11 +8,11 @@ contract.
 
 | Spec layer | Crate(s) today |
 |---|---|
-| 1 · Engine (HTML, DOM, networking) | `zorrow-dom`, `zorrow-backend-text` |
+| 1 · Engine (HTML, DOM, networking) | `zorrow-dom`, `zorrow-backend-text`, `zorrow-backend-cdp` |
 | 2 · Platform compatibility | `zorrow-core::platform` |
-| 3 · Runtime (lifecycle, sessions) | *(Phase 1–2, not yet)* |
-| 4 · Automation/observations | `zorrow-protocol` + `zorrow-backend-text::observe` |
-| 5 · Agent interface | `zorrow-cli` (CLI ✅; JSON-RPC/MCP Phase 4) |
+| 3 · Runtime (lifecycle, sessions) | `zorrow-runtime` ✅ (isolated contexts, cookies, IndexedDB, history) |
+| 4 · Automation/observations | `zorrow-protocol` + observation builders in each backend |
+| 5 · Agent interface | `zorrow-cli` ✅ (`info`, `capabilities`, `fetch`, `snapshot`, `serve`, `mcp`, `setup`); `zorrow-mcp` ✅ (MCP stdio server with 11 tools + 1 resource) |
 | 6 · GUI | *(Phase 3, not yet)* |
 
 ## The Engine Adapter contract
@@ -49,9 +49,19 @@ Rules encoded in the contract:
 URL ──validate scheme──▶ ureq (rustls, timeout, redirects)
    ──▶ body (≤ max_response_bytes)
    ──▶ html5ever tree builder ──▶ zorrow-dom Document (compact, weak-parent, iterative)
-   ──▶ observe.rs builders ──▶ protocol Observation (semantic | dom | text)
-   ──▶ CLI / future JSON-RPC / MCP / SDKs
+   ──▶ observe.rs builders ──▶ protocol Observation (semantic | dom | text | accessibility | network | diff)
+   ──▶ CLI / MCP / JSON-RPC / SDKs
 ```
+
+## Backends (today)
+
+| Backend | Feature gate | What it does |
+|---|---|---|
+| `text` | default, always available | fetch → parse → six observation modes; zero external deps |
+| `cdp` | `--features cdp` on `zorrow-backend-cdp` | drives an installed Chromium via CDP WebSocket |
+| `lightpanda` | `--features lightpanda` (implies `cdp`) | launches Lightpanda as a subprocess and connects via its CDP server |
+| `webview` | excluded from workspace (needs system webkit2gtk) | OS webview navigation + JS evaluation |
+| `quickjs` | `--features quickjs` on `zorrow-quickjs-bridge` | bundled QuickJS-NG bridge for `JsBridge` trait |
 
 ## Deliberate v0 decisions
 
@@ -63,6 +73,6 @@ URL ──validate scheme──▶ ureq (rustls, timeout, redirects)
 - **Parse once, observe many.** Page state keeps the parsed `Document`;
   observation builders are pure functions over it, reusable by future
   backends that feed the same protocol types from rendered pages.
-- **No async runtime yet.** Tokio is not paid for until a component needs it;
-  the sync path keeps startup and memory minimal. This will be revisited at
-  the server (Phase 4) milestone.
+- **Sync adapters, async agent layer.** Backends implement the sync `EngineAdapter`;
+  the MCP server (`zorrow-mcp`) wraps them in a single-threaded tokio runtime for
+  CDP/WebSocket I/O. Startup stays fast because only the active backend pays.

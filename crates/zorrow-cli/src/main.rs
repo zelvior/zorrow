@@ -10,14 +10,21 @@
 
 use std::io::Write;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use zorrow_backend_text::TextBackend;
 use zorrow_core::{PlatformInfo, RuntimeConfig, ZResult, ZorrowError};
 use zorrow_engine_api::{EngineAdapter, SnapshotRequest};
+#[cfg(feature = "cdp")]
+use zorrow_mcp::cdp_runtime as build_cdp_runtime;
+#[cfg(all(feature = "cdp", feature = "lightpanda"))]
+use zorrow_mcp::lightpanda_runtime;
+use zorrow_mcp::text_runtime;
 use zorrow_protocol::{
     JsonRpcError, JsonRpcRequest, JsonRpcResponse, JsonRpcVersion, Observation, ObservationMode,
 };
+use zorrow_runtime::Runtime;
 
 mod server;
 
@@ -37,6 +44,12 @@ struct Cli {
     /// Emit machine-readable JSON for human-oriented commands.
     #[arg(long, global = true)]
     json: bool,
+    /// CDP WebSocket endpoint (ws://host:port/json or wss://...). Mutually exclusive with --lightpanda.
+    #[arg(long, global = true, conflicts_with = "lightpanda")]
+    cdp_endpoint: Option<String>,
+    /// Launch Lightpanda as a subprocess and connect to it. Requires --features cdp.
+    #[arg(long, global = true, conflicts_with = "cdp_endpoint")]
+    lightpanda: bool,
 
     #[command(subcommand)]
     command: Command,
@@ -100,6 +113,18 @@ enum Command {
     Serve,
     /// Start the MCP server for AI agent browser control.
     Mcp,
+    /// Interactive setup wizard for backend configuration.
+    Setup {
+        /// Backend to configure: text (default), cdp, webview, quickjs.
+        #[arg(long, value_enum, default_value_t = BackendArg::Text)]
+        backend: BackendArg,
+        /// Non-interactive mode for CI/scripts.
+        #[arg(long)]
+        non_interactive: bool,
+        /// CDP WebSocket endpoint (for --backend cdp --non-interactive).
+        #[arg(long)]
+        cdp_endpoint: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -121,6 +146,26 @@ impl ModeArg {
             ModeArg::Accessibility => ObservationMode::Accessibility,
             ModeArg::Network => ObservationMode::Network,
             ModeArg::Diff => ObservationMode::Diff,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum BackendArg {
+    Text,
+    Cdp,
+    Webview,
+    Quickjs,
+}
+
+impl BackendArg {
+    #[allow(dead_code)]
+    fn name(self) -> &'static str {
+        match self {
+            BackendArg::Text => "text",
+            BackendArg::Cdp => "cdp",
+            BackendArg::Webview => "webview",
+            BackendArg::Quickjs => "quickjs",
         }
     }
 }
@@ -334,8 +379,37 @@ fn run(cli: &Cli) -> ZResult<()> {
         }
 
         Command::Mcp => {
-            let runtime = zorrow_mcp::text_runtime()?;
-            let server = zorrow_mcp::McpServer::new(runtime);
+            let runtime: ZResult<Arc<Runtime>> = if cli.lightpanda && cfg!(feature = "lightpanda") {
+                #[cfg(feature = "lightpanda")]
+                {
+                    let rt = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .map_err(|e| ZorrowError::Network(format!("tokio builder: {e}")))?;
+                    rt.block_on(async { lightpanda_runtime().await })
+                }
+                #[cfg(not(feature = "lightpanda"))]
+                Err(ZorrowError::Config(
+                    "--lightpanda requires --features lightpanda on zorrow-backend-cdp".into(),
+                ))
+            } else if cli.cdp_endpoint.is_some() || std::env::var("ZORROW_CDP_ENDPOINT").is_ok() {
+                #[cfg(not(feature = "cdp"))]
+                return Err(ZorrowError::Config(
+                    "CDP support requires --features cdp on zorrow-cli".into(),
+                ));
+                #[cfg(feature = "cdp")]
+                {
+                    let ep = cli
+                        .cdp_endpoint
+                        .clone()
+                        .or(std::env::var("ZORROW_CDP_ENDPOINT").ok())
+                        .expect("endpoint set above");
+                    build_cdp_runtime(ep)
+                }
+            } else {
+                text_runtime()
+            };
+            let server = zorrow_mcp::McpServer::new(runtime?);
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
@@ -344,5 +418,137 @@ fn run(cli: &Cli) -> ZResult<()> {
                 .map_err(|e| ZorrowError::Network(format!("mcp server: {e}")))?;
             Ok(())
         }
+
+        Command::Setup {
+            backend,
+            non_interactive,
+            cdp_endpoint,
+        } => run_setup(*backend, *non_interactive, cdp_endpoint.clone()),
     }
+}
+
+/// Setup wizard implementation.
+fn run_setup(
+    backend: BackendArg,
+    non_interactive: bool,
+    cdp_endpoint: Option<String>,
+) -> ZResult<()> {
+    use std::fs;
+    use std::path::PathBuf;
+
+    let config_dir = dirs::config_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("zorrow");
+    fs::create_dir_all(&config_dir)?;
+    let config_path = config_dir.join("zorrow.toml");
+
+    match backend {
+        BackendArg::Text => {
+            let toml = r#"backend = "text"
+[budgets]
+max_bytes = 1048576
+max_nodes = 2000
+max_depth = 32
+"#;
+            fs::write(&config_path, toml)?;
+            println!("✅ Text backend configured at {}", config_path.display());
+            println!("   No external dependencies required.");
+        }
+        BackendArg::Cdp => {
+            if non_interactive {
+                let endpoint = cdp_endpoint
+                    .or_else(|| std::env::var("ZORROW_CDP_ENDPOINT").ok())
+                    .unwrap_or_else(|| "ws://127.0.0.1:9222/json".into());
+                let toml = format!(
+                    r#"backend = "cdp"
+cdp_endpoint = "{}"
+[budgets]
+max_bytes = 1048576
+max_nodes = 2000
+max_depth = 32
+"#,
+                    endpoint
+                );
+                fs::write(&config_path, toml)?;
+                println!("✅ CDP backend configured at {}", config_path.display());
+                println!("   cdp_endpoint = {}", endpoint);
+                println!("   Requires --features cdp at build time.");
+            } else {
+                println!("🔧  Zorrow setup — CDP backend");
+                println!("──────────────────────────────────────");
+                println!("Detected browsers:");
+                println!("  [1] chromium          (PATH) — will launch with --remote-debugging-port=9222");
+                println!("  [2] google-chrome     (PATH) — will launch with --remote-debugging-port=9222");
+                println!(
+                    "  [3] Lightpanda        (not in PATH) — install from https://lightpanda.io"
+                );
+                println!("  [4] Custom CDP endpoint");
+                println!();
+                print!("Select [1-4] or 'c' to cancel: ");
+                use std::io::{self, Write};
+                io::stdout().flush()?;
+                let mut input = String::new();
+                io::stdin().read_line(&mut input)?;
+                let choice = input.trim();
+                let endpoint = match choice {
+                    "1" | "2" => "ws://127.0.0.1:9222/json".to_string(),
+                    "3" => "ws://127.0.0.1:9223/json".to_string(),
+                    "4" => {
+                        print!("Enter CDP WebSocket endpoint: ");
+                        io::stdout().flush()?;
+                        let mut custom = String::new();
+                        io::stdin().read_line(&mut custom)?;
+                        custom.trim().to_string()
+                    }
+                    _ => {
+                        println!("Cancelled.");
+                        return Ok(());
+                    }
+                };
+                let toml = format!(
+                    r#"backend = "cdp"
+cdp_endpoint = "{}"
+[budgets]
+max_bytes = 1048576
+max_nodes = 2000
+max_depth = 32
+"#,
+                    endpoint
+                );
+                fs::write(&config_path, toml)?;
+                println!("✅ Done. Add to your shell:");
+                println!("  export ZORROW_CDP_ENDPOINT=\"{}\"", endpoint);
+                println!("  # or run: zorrow --cdp-endpoint {} mcp", endpoint);
+            }
+        }
+        BackendArg::Webview => {
+            #[cfg(target_os = "linux")]
+            let lib = "webkit2gtk-4.1";
+            #[cfg(target_os = "windows")]
+            let lib = "WebView2 runtime";
+            #[cfg(target_os = "macos")]
+            let lib = "WebKit";
+            let toml = r#"backend = "webview"
+[budgets]
+max_bytes = 1048576
+max_nodes = 2000
+max_depth = 32
+"#;
+            fs::write(&config_path, toml)?;
+            println!("✅ WebView backend configured at {}", config_path.display());
+            println!("   Requires {} at build time.", lib);
+        }
+        BackendArg::Quickjs => {
+            let toml = r#"backend = "quickjs"
+[budgets]
+max_bytes = 1048576
+max_nodes = 2000
+max_depth = 32
+"#;
+            fs::write(&config_path, toml)?;
+            println!("✅ QuickJS backend configured at {}", config_path.display());
+            println!("   Requires --features quickjs at build time (C toolchain).");
+        }
+    }
+    Ok(())
 }

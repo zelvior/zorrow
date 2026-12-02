@@ -678,6 +678,63 @@ pub fn text_runtime() -> ZResult<Arc<Runtime>> {
     Ok(Arc::new(rt))
 }
 
+/// A runtime built with the CDP backend (Chromium / Lightpanda via WebSocket).
+#[cfg(not(feature = "cdp"))]
+pub fn cdp_runtime(_cdp_endpoint: String) -> ZResult<Arc<Runtime>> {
+    Err(zorrow_core::ZorrowError::Unsupported {
+        backend: "mcp".into(),
+        feature: "CDP backend (requires --features cdp on zorrow-mcp)".into(),
+    })
+}
+
+/// A runtime built with the CDP backend (Chromium / Lightpanda via WebSocket).
+#[cfg(feature = "cdp")]
+pub fn cdp_runtime(cdp_endpoint: String) -> ZResult<Arc<Runtime>> {
+    use zorrow_backend_cdp::CdpBackend;
+    let mut config = RuntimeConfig::default();
+    use std::env;
+    use std::path::PathBuf;
+    let home = env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    config.storage_path = Some(PathBuf::from(format!("{home}/zorrow_data")));
+    // CDP I/O happens behind block_on in the adapter; single-threaded tokio
+    // is enough here — the async connect happens at construction time only.
+    let endpoint_clone = cdp_endpoint.clone();
+    let rt = Runtime::new(config, move |cfg| {
+        Ok(Box::new(CdpBackend::new(cfg, endpoint_clone.clone())?))
+    })?;
+    rt.restore_default_context()?;
+    Ok(Arc::new(rt))
+}
+
+/// A runtime built with Lightpanda launched as a subprocess (requires `lightpanda` feature on zorrow-backend-cdp).
+#[cfg(all(feature = "cdp", feature = "lightpanda"))]
+pub async fn lightpanda_runtime() -> ZResult<Arc<Runtime>> {
+    use zorrow_backend_cdp::{connect_lightpanda, CdpBackend};
+    let mut config = RuntimeConfig::default();
+    use std::env;
+    use std::path::PathBuf;
+    let home = env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    config.storage_path = Some(PathBuf::from(format!("{home}/zorrow_data")));
+    // Launch Lightpanda first, then create runtime with factory that connects to it.
+    // We use port 0 to let OS assign, then extract the actual port from the backend.
+    let backend = connect_lightpanda(config.clone(), None, 0).await?;
+    let port = backend.get_lightpanda_port().unwrap_or(9223);
+    let cdp_url = format!("http://127.0.0.1:{}/json", port);
+    let rt = Runtime::new(config, move |cfg| {
+        Ok(Box::new(CdpBackend::new(cfg, cdp_url.clone())?))
+    })?;
+    rt.restore_default_context()?;
+    Ok(Arc::new(rt))
+}
+
+#[cfg(all(feature = "cdp", not(feature = "lightpanda")))]
+pub async fn lightpanda_runtime() -> ZResult<Arc<Runtime>> {
+    Err(zorrow_core::ZorrowError::Unsupported {
+        backend: "mcp".into(),
+        feature: "Lightpanda (requires --features lightpanda on zorrow-backend-cdp)".into(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

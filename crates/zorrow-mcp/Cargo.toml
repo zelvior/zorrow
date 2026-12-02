@@ -7,6 +7,11 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+default = []
+cdp = ["zorrow-backend-cdp"]
+lightpanda = ["cdp", "zorrow-backend-cdp/lightpanda"]
+
 [lints]
 workspace = true
 
@@ -16,6 +21,7 @@ zorrow-engine-api = { workspace = true }
 zorrow-protocol = { workspace = true }
 zorrow-backend-text = { workspace = true }
 zorrow-runtime = { workspace = true }
+zorrow-backend-cdp = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { version = "1.40", features = ["rt", "io-std", "io-util", "sync"] }

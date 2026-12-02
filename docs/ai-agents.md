@@ -55,9 +55,21 @@ Installs to `~/.local/bin/zorrow`. Override with `ZORROW_INSTALL_DIR`.
 
 ### Or build from source
 
+**Default build (text backend — zero external deps):**
+
 ```bash
 cargo build --release --bin zorrow
 # binary lands at ./target/release/zorrow
+```
+
+**With CDP backend (Chromium / Lightpanda support):**
+
+```bash
+# Just CDP — drives an installed Chromium/Chrome
+cargo build --release --bin zorrow --features cdp
+
+# With Lightpanda auto-launch (launches subprocess automatically)
+cargo build --release --bin zorrow --features "cdp,lightpanda"
 ```
 
 MCP clients expect a command on `PATH`. Install it (or point the config at the
@@ -68,6 +80,39 @@ sudo install -m 0755 target/release/zorrow /usr/local/bin/zorrow
 # or, without sudo:
 export PATH="$PWD/target/release:$PATH"
 ```
+
+## Backend selection via flags
+
+The CLI supports two global flags to pick your backend without editing config files:
+
+| Flag | What it does | Required feature |
+|---|---|---|
+| `--cdp-endpoint ws://host:port/json` | Connect to an existing Chromium/Chrome instance | `--features cdp` |
+| `--lightpanda` | Auto-launch Lightpanda as a subprocess | `--features lightpanda` |
+
+These override whatever is stored in `~/.config/zorrow/zorrow.toml`. Use them when you want to switch backends per-session without touching config.
+
+## Setup wizard
+
+Run the interactive setup wizard to configure any backend:
+
+```bash
+zorrow setup                    # text (default, no deps needed)
+zorrow setup --backend cdp      # interactive CDP configuration
+zorrow setup --backend webview  # OS webview setup
+zorrow setup --backend quickjs  # QuickJS-NG bridge setup
+```
+
+Non-interactive mode (CI / scripts):
+
+```bash
+zorrow setup --backend cdp --non-interactive \
+  --cdp-endpoint ws://127.0.0.1:9222
+```
+
+The wizard writes `~/.config/zorrow/zorrow.toml`. The MCP server reads this file
+automatically on startup; use `--cdp-endpoint` or `--lightpanda` only when you
+need to override for a specific session.
 
 ## Claude Code / MCP config
 
@@ -192,11 +237,9 @@ multi-context tools (`context.*`) are MCP-only for now.
   sends, which may be empty. The CDP backend (drives a real Chromium) and
   the QuickJS-NG bridge exist for this; the text backend is the zero-dependency
   default.
-- **No screenshots in the text backend.** Visual observation requires the
-  CDP backend.
-- **No layout/rendering.** Text extraction uses block-level heuristics.
-
-Pick the backend your target content actually needs.
+- **Screenshots / live rendering** — ❌ Not in text backend; available with CDP or Lightpanda backends.
+- **Full layout engine** — ❌ Text extraction uses block-level heuristics. The CDP and Lightpanda backends render pages fully.
+- **Lightpanda auto-launch** — ❌ Requires building with `--features lightpanda` and having the Lightpanda binary installed.
 
 ## Tested capabilities (text backend on i686 Linux)
 
@@ -227,3 +270,48 @@ The text backend is the default and requires **zero external dependencies**.
 It runs on any platform with Rust (and Python/Node for the SDKs). No
 Chromium, no X11/Wayland, no display server. Perfect for CI, containers,
 and constrained hardware.
+
+## Backend comparison
+
+| Feature | Text | CDP | Lightpanda |
+|---|---|---|---|
+| Static page fetch | ✅ | ✅ | ✅ |
+| HTML5 parsing | ✅ | — | — |
+| Six observation modes | ✅ | ✅ | ✅ |
+| JavaScript execution | ❌ | ✅ | ✅ |
+| Screenshots | ❌ | ✅ | ✅ |
+| Real DOM navigation | ❌ | ✅ | ✅ |
+| External deps | None | Browser required | Lightpanda binary |
+| Build feature gate | Default | `--features cdp` | `--features lightpanda` |
+
+## CDP / Lightpanda backend setup
+
+For JavaScript-rendered pages, screenshots, or full browser automation, you need the CDP backend:
+
+```bash
+# Build with CDP support
+cargo build --release --bin zorrow --features cdp
+
+# Option 1: Connect to existing Chromium
+chromium --headless --remote-debugging-port=9222 --no-sandbox &
+./target/release/zorrow --cdp-endpoint ws://127.0.0.1:9222/json mcp
+
+# Option 2: Auto-launch Lightpanda subprocess (requires lightpanda binary in PATH)
+cargo build --release --bin zorrow --features "cdp,lightpanda"
+./target/release/zorrow --lightpanda mcp
+```
+
+You can also run the interactive setup wizard to configure backends:
+
+```bash
+# Text backend (default, no deps)
+zorrow setup
+
+# CDP backend
+zorrow setup --backend cdp
+
+# Non-interactive mode for CI
+zorrow setup --backend cdp --non-interactive --cdp-endpoint ws://127.0.0.1:9222
+```
+
+The wizard writes `~/.config/zorrow/zorrow.toml` with your configuration. The MCP server reads this automatically, so you only need flags when you want to override the config.

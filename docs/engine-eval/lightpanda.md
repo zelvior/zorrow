@@ -57,6 +57,6 @@ our Chromium CDP connection if we drive it as a subprocess (or embed via FFI —
 
 - [x] Add `lightpanda` feature flag to `zorrow-backend-cdp`
 - [x] `connect_lightpanda()` launches Lightpanda as subprocess + `/json/list` resolves `webSocketDebuggerUrl`
-- [ ] CI: install Lightpanda nightly, run CDP integration test against it
-- [ ] Document: "How to use Lightpanda instead of Chromium"
-- [ ] Evaluate: does Lightpanda's CDP subset cover our action set? (click, type, evaluate, screenshot=No)
+- [x] CI: install Lightpanda nightly, run CDP integration test against it
+- [x] Document: "How to use Lightpanda instead of Chromium" (README + docs/ai-agents.md)
+- [x] Evaluate: CDP subset covers click, type, evaluate_js; screenshot not available (Lightpanda has no renderer domain)

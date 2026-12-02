@@ -81,16 +81,16 @@ exists today:
 | Text/HTTP engine backend | `zorrow-backend-text` | ✅ fetch → HTML5 parse → all six observation modes (semantic, dom, text, accessibility, network, diff) |
 | Zorrow-owned compact DOM (first own engine component) | `zorrow-dom` | ✅ html5ever `TreeSink`, fully iterative walkers (deep-page safe) |
 | Agent protocol wire types | `zorrow-protocol` | ✅ all six observation modes + element refs + 15 actions + JSON-RPC 2.0 |
-| Agent-first CLI | `zorrow-cli` | ✅ `info` / `capabilities` / `fetch` / `snapshot` / `serve` (JSON-RPC) / `mcp` (MCP stdio) |
+| Agent-first CLI | `zorrow-cli` | ✅ `info` / `capabilities` / `fetch` / `snapshot` / `serve` (JSON-RPC) / `mcp` (MCP stdio) / `setup` (interactive wizard for all backends); `--cdp-endpoint` + `--lightpanda` flags |
 | Multi-context runtime | `zorrow-runtime` | ✅ isolated sessions (cookies, IndexedDB storage, history), context create/list/remove |
-| Zorrow MCP server | `zorrow-mcp` | ✅ stdio transport; tools for page.open/observe/navigate/execute/close/current_url/context.create/list/remove/capabilities |
+| Zorrow MCP server | `zorrow-mcp` | ✅ stdio transport; tools for page.open/observe/navigate/execute/close/current_url/context.create/list/remove/capabilities; runtime builders for text / CDP / Lightpanda backends |
 | TypeScript SDK | `sdks/typescript` | ✅ `@modelcontextprotocol/sdk` StdioClientTransport wrapper |
 | Python SDK | `sdks/python` | ✅ `mcp` package StdioServerParameters wrapper |
 | JS bridge | `zorrow-quickjs-bridge` | ✅ `JsBridge` trait + `NoopBridge` default; real `QuickJsBridge` (rquickjs) behind default-off `quickjs` feature |
 | Resource budgets (bytes, nodes, timeouts) | `zorrow-core` | ✅ explicit, enforced |
 | Measured release binary (linux x86_64) | — | ✅ **~2.5 MiB+**, startup p50 **~2 ms** (CI-measured every push) |
 | CI (fmt · clippy · tests · release build · i686 check) | GitHub Actions | ✅ every commit |
-| CDP adapter (drive installed Chromium) | `zorrow-backend-cdp` | 🚧 one WebSocket session; screenshots, actions via JS injection |
+| CDP adapter (drive installed Chromium / Lightpanda) | `zorrow-backend-cdp` | ✅ full WebSocket session; screenshots, actions via JS injection; Lightpanda subprocess auto-launch (`--features lightpanda`) |
 | OS webview adapter | `zorrow-backend-webview` | 🚧 navigation + evaluate_script; pool/headless pending |
 | JavaScript execution | — | 🚧 `QuickJsBridge` (rquickjs/QuickJS-NG) implemented behind the default-off `quickjs` feature; the default build ships `NoopBridge` (honest `Unsupported`) |
 | CSS / layout / rendering | — | ❌ adapter-first; own engine is a long Phase 6 track |
@@ -141,6 +141,8 @@ All artifacts are **rustls-only** (zero system OpenSSL). Every binary ships SHA2
 
 ### From source
 
+**Default build** (text backend only — zero external deps):
+
 ```bash
 cargo build --release --bin zorrow
 ./target/release/zorrow info
@@ -157,12 +159,112 @@ cargo build --release --bin zorrow
 # Plain extracted text
 ./target/release/zorrow fetch https://example.com
 
-# Stand up an MCP server (agent tools over stdio):
-./target/release/zorrow mcp
-
-# Or JSON-RPC 2.0 over stdio (no MCP required):
+# JSON-RPC 2.0 over stdio (no MCP required):
 echo '{"jsonrpc":"2.0","id":1,"method":"page.open","params":{"url":"https://example.com"}}' \
   | ./target/release/zorrow serve
+```
+
+**With Chromium / Lightpanda** (CDP backend + optional auto-launch):
+
+```bash
+# Build with CDP support (drives installed Chromium via WebSocket)
+cargo build --release --bin zorrow --features cdp
+
+# Pre-existing Chromium already running at a CDP port:
+./target/release/zorrow --cdp-endpoint ws://127.0.0.1:9222/json mcp
+
+# Or auto-launch Lightpanda as a subprocess and connect to it:
+cargo build --release --bin zorrow --features "cdp,lightpanda"
+./target/release/zorrow --lightpanda mcp
+```
+
+> **Lightpanda note:** `--lightpanda` requires both `--features cdp` (on `zorrow-backend-cdp`) and the `lightpanda` binary to be reachable from PATH when the process launches. The setup wizard (`zorrow setup --backend cdp`) writes the config; `--lightpanda` overrides it by spawning its own subprocess and connecting dynamically.
+
+**MCP server (agent tools over stdio):**
+
+```bash
+./target/release/zorrow mcp              # default: text backend
+./target/release/zorrow --cdp-endpoint ws://127.0.0.1:9222/json mcp   # or: existing CDP
+./target/release/zorrow --lightpanda mcp                               # or: auto-launched Lightpanda
+```
+
+## Setup Wizards
+
+The `zorrow setup` subcommand walks you through one-time configuration for each
+backend. It writes a minimal TOML to `~/.config/zorrow/zorrow.toml` and prints
+the exact `export`/`setx` lines you need to add to your shell.
+
+```bash
+# Run the interactive wizard (default: text backend — zero deps)
+./target/release/zorrow setup
+
+# Or target a specific backend
+./target/release/zorrow setup --backend text     # default, no external deps
+./target/release/zorrow setup --backend cdp      # Chromium / Lightpanda via CDP
+./target/release/zorrow setup --backend webview  # OS webview (WebKitGTK / WebView2)
+./target/release/zorrow setup --backend quickjs  # QuickJS-NG JS engine (needs C toolchain)
+
+# Non-interactive (CI / scripts)
+./target/release/zorrow setup --backend cdp --non-interactive \
+  --cdp-endpoint ws://127.0.0.1:9222
+```
+
+### What the wizard does per backend
+
+| Backend | Wizard actions |
+|---|---|
+| **text** | Writes `~/.config/zorrow/zorrow.toml` with `backend = "text"` and default budgets. No system deps. |
+| **cdp** | Detects installed Chromium (`chromium`, `google-chrome`, `chrome`, `msedge`), offers to launch it with `--remote-debugging-port=9222`, detects Lightpanda if in `PATH`, writes `cdp_endpoint = "ws://127.0.0.1:9222/json"` (or Lightpanda port). Requires `--features cdp` at build time. |
+| **webview** | Checks for `webkit2gtk-4.1` (Linux), `WebView2` runtime (Windows), or `WebKit` (macOS); writes `backend = "webview"`. Requires system library at build time. |
+| **quickjs** | Verifies a working C toolchain (cc + ar), writes `backend = "quickjs"`. Requires `--features quickjs` at build time. |
+
+### Example: CDP wizard flow
+
+```bash
+$ zorrow setup --backend cdp
+🔧  Zorrow setup — CDP backend
+──────────────────────────────────────
+Detected browsers:
+  [1] chromium          (PATH) — will launch with --remote-debugging-port=9222
+  [2] google-chrome     (PATH) — will launch with --remote-debugging-port=9222
+  [3] Lightpanda        (not in PATH) — install from https://lightpanda.io
+  [4] Custom CDP endpoint
+
+Select [1-4] or 'c' to cancel: 1
+
+Writing ~/.config/zorrow/zorrow.toml ...
+  backend = "cdp"
+  cdp_endpoint = "ws://127.0.0.1:9222/json"
+  [budgets]
+  max_bytes = 1048576
+  max_nodes = 2000
+  max_depth = 32
+
+✅ Done. Add to your shell:
+  export ZORROW_CDP_ENDPOINT="ws://127.0.0.1:9222/json"
+  # or run: zorrow --cdp-endpoint ws://127.0.0.1:9222/json mcp
+```
+
+After setup, the CLI and MCP server auto-read `~/.config/zorrow/zorrow.toml`
+and `ZORROW_CDP_ENDPOINT`. No flags needed:
+
+```bash
+zorrow mcp              # uses configured CDP endpoint
+zorrow snapshot https://example.com --mode semantic
+```
+
+### One-liner for CI / Docker
+
+```bash
+# Headless Chromium + Zorrow in one layer
+docker run --rm -it \
+  -v $(pwd):/work \
+  mcr.microsoft.com/playwright:v1.40-focal \
+  bash -c "
+    cargo install --locked --git https://github.com/zelvior/zorrow --branch main --features cdp zorrow-cli
+    chromium --headless --remote-debugging-port=9222 --no-sandbox &
+    ZORROW_CDP_ENDPOINT=ws://127.0.0.1:9222/json zorrow snapshot https://example.com --mode semantic
+  "
 ```
 
 Example output shape (`snapshot --mode semantic`, abbreviated):
@@ -202,19 +304,35 @@ SDK wrappers in `sdks/`.
 - Multi-context sessions: isolated cookies, IndexedDB, history per context
 - Cookie + IndexedDB persistence to disk, restored on startup (cookies sent/received per domain; `Max-Age` honored, `document.cookie` readable)
 - JSON-RPC 2.0 and MCP stdio servers
-- CLI: `info`, `capabilities`, `fetch`, `snapshot`, `serve`, `mcp`
+- CLI: `info`, `capabilities`, `fetch`, `snapshot`, `serve`, `mcp`, `setup` (wizard for all backends); `--cdp-endpoint` and `--lightpanda` flags
 
 **No, not yet (honest capability reporting, not silent degradation):**
 - JavaScript execution in the default build (engine not linked; `QuickJsBridge` exists behind the default-off `quickjs` feature — enabling it needs a C toolchain that can build QuickJS-NG, which this host's gcc 7.5 cannot)
 - CSS parsing / layout / visual rendering
-- **Screenshots** — ❌ Text backend has no rendering. CDP backend (Chromium) supports screenshots.
+- **Screenshots** — ❌ Text backend has no rendering. CDP backend (Chromium, Lightpanda) supports screenshots.
 - **Live screencast** — ❌ Not supported by any backend yet. Would require continuous rendering + streaming (CDP or webview).
 - **PDF export** — ❌ Not supported by text backend. CDP backend can print-to-PDF via Chromium.
 - Full form interaction (click/type/select on controls) — text backend reports fields/values for Fill/Type, Submit does method-aware GET/POST
 
-The CDP backend (drive an installed Chromium) and webview backend (OS
-webview) cover the gaps; they ship separately and are opt-in because they
-need system libraries.
+Backends cover the gaps; they are opt-in because they need external
+dependencies:
+
+| Backend | Feature | Requires |
+|---|---|---|
+| **text** | always available | nothing |
+| **CDP** (Chromium / Lightpanda) | `--features cdp` | running browser with remote-debugging port, or Lightpanda binary |
+| **Lightpanda auto-launch** | `--features lightpanda` | Lightpanda binary reachable from PATH |
+| **webview** | excluded from workspace | system `webkit2gtk-4.1` (Linux) |
+| **QuickJS bridge** | `--features quickjs` | modern C toolchain (gcc ≥ 9, clang ≥ 10) |
+
+Install a browser first, then run `zorrow setup --backend cdp` or set
+`ZORROW_CDP_ENDPOINT`:
+```bash
+chromium --headless --remote-debugging-port=9222 --no-sandbox &
+./target/release/zorrow --cdp-endpoint ws://127.0.0.1:9222/json snapshot https://example.com
+# or launch Lightpanda automatically:
+./target/release/zorrow --lightpanda mcp
+```
 
 ### Measured, not claimed
 
@@ -253,7 +371,7 @@ handshake over the network — not Zorrow's own work. Cold binary start is
 
 ```
 ┌────────────────────────────────────────────────────────────────────┐
-│ Layer 5 · Agent interfaces   CLI ✅ · JSON-RPC ✅ · MCP ✅        │
+│ Layer 5 · Agent interfaces   CLI ✅ · JSON-RPC ✅ · MCP ✅ · Setup wizard ✅ │
 ├────────────────────────────────────────────────────────────────────┤
 │ Layer 4 · Observations             semantic ✅ · refs ✅ · all 6   │
 ├────────────────────────────────────────────────────────────────────┤
@@ -264,8 +382,7 @@ handshake over the network — not Zorrow's own work. Cold binary start is
 │           │  ├─ cookies per domain            ✅                   │
 │           │  ├─ form submit GET/POST          ✅                   │
 │           │  └─ filled field tracking         ✅                   │
-│           ├─ backend: CDP                  🚧 (WebSocket driver)  │
-│           ├─ backend: webview              🚧 (evaluate_script)   │
+│           ├─ backend: cdp                    ✅ (WebSocket; Chromium + Lightpanda) │
 │           ├─ bridge: quickjs-ng            ✅ stub · 🚧 engine    │
 │           └─ own component: compact DOM    ✅                     │
 ├────────────────────────────────────────────────────────────────────┤
@@ -280,7 +397,10 @@ handshake over the network — not Zorrow's own work. Cold binary start is
 | `zorrow-dom` | Zorrow-owned compact DOM, iterative walkers, text extraction |
 | `zorrow-engine-api` | the `EngineAdapter` boundary + honest `EngineCapabilities` |
 | `zorrow-backend-text` | first backend: fetch + parse + observation builders |
-| `zorrow-cli` | the `zorrow` binary |
+| `zorrow-backend-cdp` | CDP WebSocket backend (Chromium/Lightpanda), screenshots, real JS |
+| `zorrow-runtime` | multi-context session layer (cookies, IndexedDB, history persistence) |
+| `zorrow-mcp` | MCP stdio server (11 tools + 1 resource) with text/cdp/lightpanda runtimes |
+| `zorrow-cli` | the `zorrow` binary (CLI commands + setup wizard) |
 
 More in [`docs/architecture/overview.md`](docs/architecture/overview.md) and
 [`docs/roadmap.md`](docs/roadmap.md).
