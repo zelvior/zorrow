@@ -47,7 +47,6 @@ Status markers: ✅ done · 🚧 in progress · ❌ not started. Updated 2026-11
   - ✅ WebView backend: JS injection for click/type/fill/clear/select/hover/scroll/press/submit/navigate/evaluate
   - ✅ Stable ref injection (`data-zorrow-ref`) via JavaScript on observe
   - ✅ CDP action execution via JS injection; `Verified` results for form actions (type/fill/clear/select), click/hover/scroll/press/screenshot/evaluate_js
-  - ✅ Lightpanda subprocess support behind `lightpanda` feature
   - ✅ Text backend: Accessibility (ARIA roles/names), Network (fetch metadata + resource summary), Diff (empty-baseline on first call, then prior-snapshot diff) — new protocol types added
   - ✅ Text backend: method-aware form submit (GET/POST) with filled field tracking; clear empties a field, select stores the chosen value for submit
   - ✅ Text backend: click (link navigation only), fill/type/clear/select, submit, evaluate_js (whitelisted expressions)

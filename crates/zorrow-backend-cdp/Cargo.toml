@@ -1,6 +1,6 @@
 [package]
 name = "zorrow-backend-cdp"
-description = "Zorrow CDP backend: drive an installed Chromium or Lightpanda for JS-rendered observations"
+description = "Zorrow CDP backend: drive an installed Chromium for JS-rendered observations"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,6 @@ workspace = true
 
 [features]
 default = []
-lightpanda = []
 
 [dependencies]
 zorrow-core = { workspace = true }

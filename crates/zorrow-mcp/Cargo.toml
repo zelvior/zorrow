@@ -10,7 +10,6 @@ repository.workspace = true
 [features]
 default = []
 cdp = ["zorrow-backend-cdp"]
-lightpanda = ["cdp", "zorrow-backend-cdp/lightpanda"]
 
 [lints]
 workspace = true

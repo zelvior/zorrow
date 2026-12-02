@@ -18,8 +18,6 @@ use zorrow_core::{PlatformInfo, RuntimeConfig, ZResult, ZorrowError};
 use zorrow_engine_api::{EngineAdapter, SnapshotRequest};
 #[cfg(feature = "cdp")]
 use zorrow_mcp::cdp_runtime as build_cdp_runtime;
-#[cfg(all(feature = "cdp", feature = "lightpanda"))]
-use zorrow_mcp::lightpanda_runtime;
 use zorrow_mcp::text_runtime;
 use zorrow_protocol::{
     JsonRpcError, JsonRpcRequest, JsonRpcResponse, JsonRpcVersion, Observation, ObservationMode,
@@ -44,12 +42,9 @@ struct Cli {
     /// Emit machine-readable JSON for human-oriented commands.
     #[arg(long, global = true)]
     json: bool,
-    /// CDP WebSocket endpoint (ws://host:port/json or wss://...). Mutually exclusive with --lightpanda.
-    #[arg(long, global = true, conflicts_with = "lightpanda")]
+    /// CDP WebSocket endpoint (ws://host:port/json or wss://...).
+    #[arg(long, global = true)]
     cdp_endpoint: Option<String>,
-    /// Launch Lightpanda as a subprocess and connect to it. Requires --features cdp.
-    #[arg(long, global = true, conflicts_with = "cdp_endpoint")]
-    lightpanda: bool,
 
     #[command(subcommand)]
     command: Command,
@@ -379,20 +374,7 @@ fn run(cli: &Cli) -> ZResult<()> {
         }
 
         Command::Mcp => {
-            let runtime: ZResult<Arc<Runtime>> = if cli.lightpanda && cfg!(feature = "lightpanda") {
-                #[cfg(feature = "lightpanda")]
-                {
-                    let rt = tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build()
-                        .map_err(|e| ZorrowError::Network(format!("tokio builder: {e}")))?;
-                    rt.block_on(async { lightpanda_runtime().await })
-                }
-                #[cfg(not(feature = "lightpanda"))]
-                Err(ZorrowError::Config(
-                    "--lightpanda requires --features lightpanda on zorrow-backend-cdp".into(),
-                ))
-            } else if cli.cdp_endpoint.is_some() || std::env::var("ZORROW_CDP_ENDPOINT").is_ok() {
+            let runtime: ZResult<Arc<Runtime>> = if cli.cdp_endpoint.is_some() || std::env::var("ZORROW_CDP_ENDPOINT").is_ok() {
                 #[cfg(not(feature = "cdp"))]
                 return Err(ZorrowError::Config(
                     "CDP support requires --features cdp on zorrow-cli".into(),
@@ -479,12 +461,9 @@ max_depth = 32
                 println!("Detected browsers:");
                 println!("  [1] chromium          (PATH) — will launch with --remote-debugging-port=9222");
                 println!("  [2] google-chrome     (PATH) — will launch with --remote-debugging-port=9222");
-                println!(
-                    "  [3] Lightpanda        (not in PATH) — install from https://lightpanda.io"
-                );
-                println!("  [4] Custom CDP endpoint");
+                println!("  [3] Custom CDP endpoint");
                 println!();
-                print!("Select [1-4] or 'c' to cancel: ");
+                print!("Select [1-3] or 'c' to cancel: ");
                 use std::io::{self, Write};
                 io::stdout().flush()?;
                 let mut input = String::new();
@@ -492,8 +471,7 @@ max_depth = 32
                 let choice = input.trim();
                 let endpoint = match choice {
                     "1" | "2" => "ws://127.0.0.1:9222/json".to_string(),
-                    "3" => "ws://127.0.0.1:9223/json".to_string(),
-                    "4" => {
+                    "3" => {
                         print!("Enter CDP WebSocket endpoint: ");
                         io::stdout().flush()?;
                         let mut custom = String::new();

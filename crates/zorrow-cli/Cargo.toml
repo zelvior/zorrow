@@ -17,7 +17,6 @@ workspace = true
 [features]
 default = []
 cdp = ["zorrow-backend-cdp", "zorrow-mcp/cdp"]
-lightpanda = ["cdp", "zorrow-backend-cdp/lightpanda", "zorrow-mcp/lightpanda"]
 
 [dependencies]
 zorrow-core = { workspace = true }

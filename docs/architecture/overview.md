@@ -59,7 +59,6 @@ URL ──validate scheme──▶ ureq (rustls, timeout, redirects)
 |---|---|---|
 | `text` | default, always available | fetch → parse → six observation modes; zero external deps |
 | `cdp` | `--features cdp` on `zorrow-backend-cdp` | drives an installed Chromium via CDP WebSocket |
-| `lightpanda` | `--features lightpanda` (implies `cdp`) | launches Lightpanda as a subprocess and connects via its CDP server |
 | `webview` | excluded from workspace (needs system webkit2gtk) | OS webview navigation + JS evaluation |
 | `quickjs` | `--features quickjs` on `zorrow-quickjs-bridge` | bundled QuickJS-NG bridge for `JsBridge` trait |
 

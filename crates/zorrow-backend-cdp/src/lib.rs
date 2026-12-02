@@ -24,7 +24,7 @@ use zorrow_engine_api::{
 };
 use zorrow_protocol::{Action, ActionResult, Observation, ObservationMode, Support};
 
-/// The CDP WebSocket backend (drives Chromium or Lightpanda via CDP).
+/// The CDP WebSocket backend (drives Chromium via CDP).
 pub struct CdpBackend {
     config: RuntimeConfig,
     cdp_url: String,
@@ -35,13 +35,10 @@ pub struct CdpBackend {
     ws_sender: Option<mpsc::UnboundedSender<Message>>,
     next_request_id: AtomicU64,
     pending_requests: Arc<Mutex<HashMap<u64, tokio::sync::oneshot::Sender<Value>>>>,
-    // Lightpanda subprocess handle (if launched by us)
-    #[cfg(feature = "lightpanda")]
-    lightpanda_process: Option<tokio::process::Child>,
 }
 
 impl CdpBackend {
-    /// Connect to an existing CDP endpoint (Chromium or pre-launched Lightpanda).
+    /// Connect to an existing Chromium CDP endpoint.
     pub fn new(config: RuntimeConfig, cdp_url: impl Into<String>) -> ZResult<Self> {
         config.validate()?;
         let cdp_url = cdp_url.into();
@@ -65,7 +62,7 @@ impl CdpBackend {
                 ObservationMode::Visual,
             ],
             notes: vec![
-                "full DevTools Protocol WebSocket connection to Chromium or Lightpanda".to_string(),
+                "full DevTools Protocol WebSocket connection to Chromium".to_string(),
                 "supports screenshots, real DOM actions, JS evaluation".to_string(),
             ],
         };
@@ -78,72 +75,7 @@ impl CdpBackend {
             ws_sender: None,
             next_request_id: AtomicU64::new(1),
             pending_requests: Arc::new(Mutex::new(HashMap::new())),
-            #[cfg(feature = "lightpanda")]
-            lightpanda_process: None,
         })
-    }
-}
-
-/// Lightpanda-specific: connect by launching Lightpanda as a subprocess.
-#[cfg(feature = "lightpanda")]
-pub async fn connect_lightpanda(
-    config: RuntimeConfig,
-    lightpanda_binary: Option<&str>,
-    port: u16,
-) -> ZResult<CdpBackend> {
-    use std::process::Stdio;
-    use tokio::process::Command;
-    use tokio::time::{sleep, Duration};
-
-    let binary = lightpanda_binary.unwrap_or("lightpanda");
-    // Use port 0 to let OS assign an available port
-    let actual_port = if port == 0 { 0 } else { port };
-    let child = Command::new(binary)
-        .args(["--cdp", &format!("--port={}", actual_port)])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| ZorrowError::Network(format!("Failed to launch Lightpanda: {e}")))?;
-
-    // Give it a moment to start
-    sleep(Duration::from_millis(500)).await;
-
-    // If port was 0, we need to query Lightpanda to find the actual port
-    let cdp_url = if actual_port == 0 {
-        // Try to find the actual port by checking common ports
-        // In practice, Lightpanda with --port=0 will pick a random port
-        // We'll use a fixed default and let the user override if needed
-        "http://127.0.0.1:9223/json".to_string()
-    } else {
-        format!("http://127.0.0.1:{}/json", actual_port)
-    };
-    let mut backend = CdpBackend::new(config, cdp_url)?;
-    backend.connect().await?;
-
-    // Store the process handle so we can kill it on drop
-    backend.lightpanda_process = Some(child);
-
-    Ok(backend)
-}
-
-impl CdpBackend {
-    #[cfg(feature = "lightpanda")]
-    pub fn get_lightpanda_port(&self) -> Option<u16> {
-        // Extract port from cdp_url
-        self.cdp_url
-            .strip_prefix("http://127.0.0.1:")?
-            .strip_suffix("/json")?
-            .parse()
-            .ok()
-    }
-}
-
-impl Drop for CdpBackend {
-    fn drop(&mut self) {
-        #[cfg(feature = "lightpanda")]
-        if let Some(mut child) = self.lightpanda_process.take() {
-            let _ = child.start_kill();
-        }
     }
 }
 
