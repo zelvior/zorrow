@@ -24,6 +24,12 @@ use zorrow_protocol::{
 };
 use zorrow_runtime::Runtime;
 
+#[cfg(feature = "link")]
+use zorrow_mcp_http::Builder as McpHttpBuilder;
+
+#[cfg(feature = "link")]
+mod device_profile;
+
 mod server;
 
 /// Zorrow — The Agent Browser Runtime.
@@ -108,6 +114,30 @@ enum Command {
     Serve,
     /// Start the MCP server for AI agent browser control.
     Mcp,
+    /// Connect to a remote MCP server (Zorrow Link / Android) via HTTP.
+    #[cfg(feature = "link")]
+    McpRemote {
+        /// Remote server base URL (e.g. http://192.168.1.10:8765).
+        url: String,
+        /// Bearer token for authentication.
+        #[arg(long)]
+        token: String,
+        /// MCP protocol version to negotiate (default: 2024-11-05).
+        #[arg(long, default_value = "2024-11-05")]
+        protocol_version: String,
+        /// List available tools and exit.
+        #[arg(long)]
+        list_tools: bool,
+        /// Start interactive REPL.
+        #[arg(long)]
+        interactive: bool,
+    },
+    /// Manage Zorrow Link paired devices.
+    #[cfg(feature = "link")]
+    Link {
+        #[command(subcommand)]
+        command: LinkCommand,
+    },
     /// Interactive setup wizard for backend configuration.
     Setup {
         /// Backend to configure: text (default), cdp, webview, quickjs.
@@ -163,6 +193,32 @@ impl BackendArg {
             BackendArg::Quickjs => "quickjs",
         }
     }
+}
+
+#[cfg(feature = "link")]
+#[derive(Debug, Subcommand)]
+enum LinkCommand {
+    /// Add a new paired device from a pairing URI or JSON.
+    Add {
+        /// Pairing string: zorrowlink://pair?host=...&port=...&token=... or JSON payload.
+        pairing: String,
+        /// Optional friendly name.
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// List all paired devices.
+    List,
+    /// Remove a paired device by name.
+    Remove {
+        name: String,
+    },
+    /// Connect to a paired device.
+    Connect {
+        name: String,
+        /// List tools after connecting.
+        #[arg(long)]
+        list_tools: bool,
+    },
 }
 
 fn main() -> ExitCode {
@@ -399,6 +455,156 @@ fn run(cli: &Cli) -> ZResult<()> {
                 .block_on(server.run_stdio())
                 .map_err(|e| ZorrowError::Network(format!("mcp server: {e}")))?;
             Ok(())
+        }
+
+        #[cfg(feature = "link")]
+        Command::McpRemote {
+            url,
+            token,
+            protocol_version,
+            list_tools,
+            interactive,
+        } => {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| ZorrowError::Network(format!("tokio builder: {e}")))?;
+            rt.block_on(async move {
+                let mut client = McpHttpBuilder::new(url, token)
+                    .protocol_version(protocol_version)
+                    .build()
+                    .map_err(|e| ZorrowError::Network(format!("build client: {e}")))?;
+                client.connect(true).await
+                    .map_err(|e| ZorrowError::Network(format!("connect: {e}")))?;
+
+                if *list_tools {
+                    let tools = client.tools_list().await
+                        .map_err(|e| ZorrowError::Network(format!("tools/list: {e}")))?;
+                    if cli.json {
+                        println!("{}", serde_json::to_string(&tools).map_err(serde_err)?);
+                    } else {
+                        println!("Available tools ({}):", tools.len());
+                        for t in tools {
+                            println!("  - {}: {}", t.name, t.description);
+                        }
+                    }
+                }
+
+                if *interactive {
+                    println!("Connected. Type tool calls as JSON: {{\"name\":\"tool\",\"arguments\":{{}}}}");
+                    println!("Commands: /tools, /ping, /quit");
+                    use std::io::BufRead;
+                    let stdin = std::io::stdin();
+                    let mut lines = stdin.lock().lines();
+                    while let Some(Ok(line)) = lines.next() {
+                        let line = line.trim();
+                        if line == "/quit" || line == "exit" {
+                            break;
+                        } else if line == "/tools" {
+                            let tools = client.tools_list().await
+                                .map_err(|e| ZorrowError::Network(format!("tools/list: {e}")))?;
+                            for t in tools {
+                                println!("  - {}: {}", t.name, t.description);
+                            }
+                        } else if line == "/ping" {
+                            match client.ping().await {
+                                Ok(()) => println!("pong"),
+                                Err(e) => eprintln!("ping failed: {e}"),
+                            }
+                        } else if !line.is_empty() {
+                            match serde_json::from_str::<serde_json::Value>(line) {
+                                Ok(val) => {
+                                    if let Some(name) = val.get("name").and_then(|v| v.as_str()) {
+                                        let args = val.get("arguments").cloned().unwrap_or(serde_json::json!({}));
+                                        match client.call_tool(name, args).await {
+                                            Ok(result) => println!("{}", serde_json::to_string(&result).map_err(serde_err)?),
+                                            Err(e) => eprintln!("tool call failed: {e}"),
+                                        }
+                                    } else {
+                                        eprintln!("expected object with 'name' field");
+                                    }
+                                }
+                                Err(e) => eprintln!("parse error: {e}"),
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            })
+        }
+
+        #[cfg(feature = "link")]
+        Command::Link { command } => match command {
+            LinkCommand::Add { pairing, name } => {
+                let mut store = device_profile::DeviceStore::load()?;
+                let profile = device_profile::parse_pairing(&pairing, name.clone())?;
+                if store.contains(&profile.name) {
+                    eprintln!("Warning: device '{}' already exists; overwriting", profile.name);
+                }
+                store.upsert(profile.clone())?;
+                println!("✅ Added device '{}' ({}:{})", profile.name, profile.host, profile.port);
+                Ok(())
+            }
+            LinkCommand::List => {
+                let store = device_profile::DeviceStore::load()?;
+                let devices = store.list();
+                if devices.is_empty() {
+                    println!("No paired devices yet. Use 'zorrow link add <pairing>' to add one.");
+                } else {
+                    println!("Paired devices ({}):", devices.len());
+                    for d in devices {
+                        println!("  {} ({}:{}) — added {}", d.name, d.host, d.port, d.created_at);
+                        if let Some(last) = &d.last_connected {
+                            println!("    Last connected: {last}");
+                        }
+                    }
+                }
+                Ok(())
+            }
+            LinkCommand::Remove { name } => {
+                let mut store = device_profile::DeviceStore::load()?;
+                if store.remove(&name)? {
+                    println!("✅ Removed device '{}'", name);
+                } else {
+                    eprintln!("Device '{}' not found", name);
+                }
+                Ok(())
+            }
+            LinkCommand::Connect { name, list_tools } => {
+                let mut store = device_profile::DeviceStore::load()?;
+                let profile = store.get(&name)
+                    .ok_or_else(|| ZorrowError::Config(format!("device '{}' not found", name)))?
+                    .clone();
+                let url = format!("http://{}:{}", profile.host, profile.port);
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .map_err(|e| ZorrowError::Network(format!("tokio builder: {e}")))?;
+                rt.block_on(async move {
+                    let mut client = McpHttpBuilder::new(url, profile.token)
+                        .protocol_version("2024-11-05")
+                        .build()
+                        .map_err(|e| ZorrowError::Network(format!("build client: {e}")))?;
+                    client.connect(true).await
+                        .map_err(|e| ZorrowError::Network(format!("connect: {e}")))?;
+
+                    if *list_tools {
+                        let tools = client.tools_list().await
+                            .map_err(|e| ZorrowError::Network(format!("tools/list: {e}")))?;
+                        if cli.json {
+                            println!("{}", serde_json::to_string(&tools).map_err(serde_err)?);
+                        } else {
+                            println!("Available tools ({}):", tools.len());
+                            for t in tools {
+                                println!("  - {}: {}", t.name, t.description);
+                            }
+                        }
+                    }
+                    store.touch_last_connected(&name)?;
+                    println!("✅ Connected to '{}' ({}:{})", name, profile.host, profile.port);
+                    Ok(())
+                })
+            }
         }
 
         Command::Setup {

@@ -1,0 +1,25 @@
+[package]
+name = "zorrow-mcp-http"
+description = "HTTP/SSE MCP client for Zorrow Link (Android companion app)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+zorrow-core = { path = "../zorrow-core", version = "0.1.0" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { version = "1.40", features = ["rt", "rt-multi-thread", "macros", "sync", "time"] }
+url = { workspace = true }
+ureq = { workspace = true }
+log = "0.4"
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+fastrand = "2.1"

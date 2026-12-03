@@ -10,7 +10,7 @@ members = [
     "crates/zorrow-quickjs-bridge",
     "crates/zorrow-mcp",
     "crates/zorrow-runtime",
-    "crates/zorrow-cli",
+    "crates/zorrow-cli", "crates/zorrow-mcp-http",
 ]
 # Needs system webkit2gtk (not bundled); opt-in: add to members once installed.
 exclude = [
@@ -33,6 +33,7 @@ zorrow-engine-api = { version = "0.1.0", path = "crates/zorrow-engine-api" }
 zorrow-backend-text = { version = "0.1.0", path = "crates/zorrow-backend-text" }
 zorrow-backend-cdp = { version = "0.1.0", path = "crates/zorrow-backend-cdp" }
 zorrow-mcp = { version = "0.1.0", path = "crates/zorrow-mcp" }
+zorrow-mcp-http = { version = "0.1.0", path = "crates/zorrow-mcp-http" }
 zorrow-runtime = { version = "0.1.0", path = "crates/zorrow-runtime" }
 
 # Core
@@ -48,6 +49,7 @@ tendril = "0.5"
 # Networking
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
 url = "2.5"
+chrono = { version = "0.4", features = ["serde"] }
 
 # CLI
 clap = { version = "4.5", features = ["derive"] }
