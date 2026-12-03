@@ -40,7 +40,7 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
     fun startServer(): Boolean {
         return try {
             super.start()
-            Log.i(TAG, "Started on port $port")
+            Log.i(TAG, "Started on port $listeningPort")
             sseThread.start()
             writerThread.start()
             true
@@ -61,7 +61,7 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
     private fun runSseLoop() {
         var ss: ServerSocket? = null
         try {
-            ss = ServerSocket(port)
+            ss = ServerSocket(listeningPort)
             ss.soTimeout = 0
             while (!Thread.currentThread().isInterrupted) {
                 val sock = try { ss.accept() } catch (e: Exception) { continue }

@@ -98,7 +98,7 @@ class HeadlessBrowserEngine private constructor(private val app: Application) {
         dataLatch.await(1000, TimeUnit.MILLISECONDS)
 
         try {
-            dataRef.getOrNull()?.let { parsed ->
+            dataRef.get()?.let { parsed ->
                 val jo = JSONObject(parsed)
                 result.put("title", jo.opt("title"))
                 result.put("bodyText", jo.opt("bodyText"))
