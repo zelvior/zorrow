@@ -65,7 +65,7 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
             ss.soTimeout = 0
             while (!Thread.currentThread().isInterrupted) {
                 val sock = try { ss.accept() } catch (e: Exception) { continue }
-                val reader = sock.getInputStream().bufferedReader(java.nio.charset.Charsets.UTF_8)
+                val reader = sock.getInputStream().bufferedReader(Charsets.UTF_8)
                 val line = reader.readLine()
                 if (line != null && line.startsWith("GET /sse")) {
                     while (reader.readLine()?.isNotBlank() == true) {} // drain headers

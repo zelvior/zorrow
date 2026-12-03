@@ -48,7 +48,7 @@ open class BaseTool(val ctx: Context = AppDependencies.context) {
     protected fun screenWidth(): Int {
         val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         return if (Build.VERSION.SDK_INT >= 17) {
-            val dm = android.graphics.DisplayMetrics()
+            val dm = android.util.DisplayMetrics()
             wm.defaultDisplay.getRealMetrics(dm)
             dm.widthPixels
         } else @Suppress("DEPRECATION") { wm.defaultDisplay.width }
@@ -57,7 +57,7 @@ open class BaseTool(val ctx: Context = AppDependencies.context) {
     protected fun screenHeight(): Int {
         val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         return if (Build.VERSION.SDK_INT >= 17) {
-            val dm = android.graphics.DisplayMetrics()
+            val dm = android.util.DisplayMetrics()
             wm.defaultDisplay.getRealMetrics(dm)
             dm.heightPixels
         } else @Suppress("DEPRECATION") { wm.defaultDisplay.height }

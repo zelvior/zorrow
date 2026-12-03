@@ -47,7 +47,7 @@ class ZorrowLinkService : Service() {
         if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
         McpServer.instance.startServer()
         Log.i(TAG, "Service started on port ${PreferencesHelper.getServerPort()}")
-        Thread { while (!Thread.currentThread().isInterrupted) { Thread.sleep(3000); updateNotif() } }.apply { daemon = true; start() }.also {}
+        Thread { while (!Thread.currentThread().isInterrupted) { Thread.sleep(3000); updateNotif() } }.apply { isDaemon = true; start() }.also {}
         return START_STICKY
     }
 
