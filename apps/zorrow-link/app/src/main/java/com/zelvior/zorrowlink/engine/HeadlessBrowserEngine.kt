@@ -52,7 +52,7 @@ class HeadlessBrowserEngine private constructor(private val app: Application) {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) { super.onPageFinished(view, url) }
                 override fun onReceivedError(view: WebView?, req: WebResourceRequest?, err: WebResourceError?) {
-                    if (req?.isMainFrame == true) Log.e(TAG, "Load error: ${err?.description}")
+                    if (req?.isForMainFrame == true) Log.e(TAG, "Load error: ${err?.description}")
                 }
             }
         }
@@ -80,7 +80,7 @@ class HeadlessBrowserEngine private constructor(private val app: Application) {
                     latch.countDown()
                 }
                 override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-                    if (request?.isMainFrame == true) { result.put("error", "Load failed: ${error?.description}"); latch.countDown() }
+                    if (request?.isForMainFrame == true) { result.put("error", "Load failed: ${error?.description}"); latch.countDown() }
                 }
             }
             // Fallback timeout

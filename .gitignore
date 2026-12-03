@@ -17,3 +17,4 @@ __pycache__/
 
 # Zorrow runtime data (cookies / IndexedDB persisted under $HOME/zorrow_data)
 zorrow_data/
+.gradle/

@@ -110,6 +110,22 @@ exists today:
 | **Dependencies (text backend)** | **Zero external** | No Chromium, no X11, no GPU |
 | **License** | GPL-3.0-or-later | Open source, no telemetry |
 
+## Android Companion App: Zorrow Link
+
+`apps/zorrow-link/` — an Android app (API 24–34) that runs a local MCP server on port **8765**, exposing 15 tools for AI agents to control the device: UI automation, shell execution, clipboard access, notifications, screenshots, and headless web rendering. Backed by [Shizuku](https://shizuku.rikka.app/) when available for privileged operations.
+
+```bash
+cd apps/zorrow-link
+./gradlew assembleDebug    # produces app-debug.apk
+adb install app/build/outputs/apk/debug/app-debug.apk
+```
+
+The app auto-starts as a foreground service and broadcasts its pairing URI via `zorrowlink://`. Pair from the CLI: `zorrow link add {name} --url http://<device-ip>:8765 --token <token>`.
+
+See [`apps/zorrow-link/README.md`](apps/zorrow-link/README.md) for architecture details.
+
+---
+
 ## Install
 
 One-liner (auto-detects platform, prefers static musl on Linux for ancient distros):

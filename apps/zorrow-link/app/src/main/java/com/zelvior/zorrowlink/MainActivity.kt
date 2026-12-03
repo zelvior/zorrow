@@ -45,7 +45,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupViews() {
         binding.logRecycler.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
-        binding.logRecycler.adapter = LogAdapter(emptyList())
+        binding.logRecycler.adapter = LogAdapter(binding.logRecycler, emptyList())
         binding.logRecycler.itemAnimator = null
 
         binding.btnShizuku.setOnClickListener {
