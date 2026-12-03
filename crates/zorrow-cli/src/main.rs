@@ -209,9 +209,7 @@ enum LinkCommand {
     /// List all paired devices.
     List,
     /// Remove a paired device by name.
-    Remove {
-        name: String,
-    },
+    Remove { name: String },
     /// Connect to a paired device.
     Connect {
         name: String,
@@ -430,23 +428,24 @@ fn run(cli: &Cli) -> ZResult<()> {
         }
 
         Command::Mcp => {
-            let runtime: ZResult<Arc<Runtime>> = if cli.cdp_endpoint.is_some() || std::env::var("ZORROW_CDP_ENDPOINT").is_ok() {
-                #[cfg(not(feature = "cdp"))]
-                return Err(ZorrowError::Config(
-                    "CDP support requires --features cdp on zorrow-cli".into(),
-                ));
-                #[cfg(feature = "cdp")]
-                {
-                    let ep = cli
-                        .cdp_endpoint
-                        .clone()
-                        .or(std::env::var("ZORROW_CDP_ENDPOINT").ok())
-                        .expect("endpoint set above");
-                    build_cdp_runtime(ep)
-                }
-            } else {
-                text_runtime()
-            };
+            let runtime: ZResult<Arc<Runtime>> =
+                if cli.cdp_endpoint.is_some() || std::env::var("ZORROW_CDP_ENDPOINT").is_ok() {
+                    #[cfg(not(feature = "cdp"))]
+                    return Err(ZorrowError::Config(
+                        "CDP support requires --features cdp on zorrow-cli".into(),
+                    ));
+                    #[cfg(feature = "cdp")]
+                    {
+                        let ep = cli
+                            .cdp_endpoint
+                            .clone()
+                            .or(std::env::var("ZORROW_CDP_ENDPOINT").ok())
+                            .expect("endpoint set above");
+                        build_cdp_runtime(ep)
+                    }
+                } else {
+                    text_runtime()
+                };
             let server = zorrow_mcp::McpServer::new(runtime?);
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -539,10 +538,16 @@ fn run(cli: &Cli) -> ZResult<()> {
                 let mut store = device_profile::DeviceStore::load()?;
                 let profile = device_profile::parse_pairing(&pairing, name.clone())?;
                 if store.contains(&profile.name) {
-                    eprintln!("Warning: device '{}' already exists; overwriting", profile.name);
+                    eprintln!(
+                        "Warning: device '{}' already exists; overwriting",
+                        profile.name
+                    );
                 }
                 store.upsert(profile.clone())?;
-                println!("✅ Added device '{}' ({}:{})", profile.name, profile.host, profile.port);
+                println!(
+                    "✅ Added device '{}' ({}:{})",
+                    profile.name, profile.host, profile.port
+                );
                 Ok(())
             }
             LinkCommand::List => {
@@ -553,7 +558,10 @@ fn run(cli: &Cli) -> ZResult<()> {
                 } else {
                     println!("Paired devices ({}):", devices.len());
                     for d in devices {
-                        println!("  {} ({}:{}) — added {}", d.name, d.host, d.port, d.created_at);
+                        println!(
+                            "  {} ({}:{}) — added {}",
+                            d.name, d.host, d.port, d.created_at
+                        );
                         if let Some(last) = &d.last_connected {
                             println!("    Last connected: {last}");
                         }
@@ -572,7 +580,8 @@ fn run(cli: &Cli) -> ZResult<()> {
             }
             LinkCommand::Connect { name, list_tools } => {
                 let mut store = device_profile::DeviceStore::load()?;
-                let profile = store.get(&name)
+                let profile = store
+                    .get(&name)
                     .ok_or_else(|| ZorrowError::Config(format!("device '{}' not found", name)))?
                     .clone();
                 let url = format!("http://{}:{}", profile.host, profile.port);
@@ -585,11 +594,15 @@ fn run(cli: &Cli) -> ZResult<()> {
                         .protocol_version("2024-11-05")
                         .build()
                         .map_err(|e| ZorrowError::Network(format!("build client: {e}")))?;
-                    client.connect(true).await
+                    client
+                        .connect(true)
+                        .await
                         .map_err(|e| ZorrowError::Network(format!("connect: {e}")))?;
 
                     if *list_tools {
-                        let tools = client.tools_list().await
+                        let tools = client
+                            .tools_list()
+                            .await
                             .map_err(|e| ZorrowError::Network(format!("tools/list: {e}")))?;
                         if cli.json {
                             println!("{}", serde_json::to_string(&tools).map_err(serde_err)?);
@@ -601,11 +614,14 @@ fn run(cli: &Cli) -> ZResult<()> {
                         }
                     }
                     store.touch_last_connected(&name)?;
-                    println!("✅ Connected to '{}' ({}:{})", name, profile.host, profile.port);
+                    println!(
+                        "✅ Connected to '{}' ({}:{})",
+                        name, profile.host, profile.port
+                    );
                     Ok(())
                 })
             }
-        }
+        },
 
         Command::Setup {
             backend,

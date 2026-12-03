@@ -22,7 +22,6 @@ pub enum McpError {
     ProtocolMismatch { expected: String, actual: String },
 }
 
-
 pub type Result<T> = std::result::Result<T, McpError>;
 
 impl From<McpError> for zorrow_core::ZorrowError {
