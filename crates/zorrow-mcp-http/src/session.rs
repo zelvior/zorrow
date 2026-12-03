@@ -11,15 +11,9 @@ use super::errors::{McpError, Result};
 use serde_json::Value;
 use std::io::BufRead;
 use std::sync::Arc;
-use tokio::sync::{Mutex, mpsc};
-use url::Url;
+use tokio::sync::{Mutex, oneshot};
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Builder
-// ─────────────────────────────────────────────────────────────────────────────
-
-/// Fluent builder for [`McpHttpClient`].
-#[derive(Debug, Clone)]
+/// Opaque handle returned by [`Builder::build`] before connection.
 pub struct Builder {
     base_url: String,
     token: String,
@@ -57,11 +51,9 @@ impl Builder {
     /// Validate and construct the client. Requires an active Tokio runtime when
     /// `.connect()` / `.subscribe()` are called (which they will be inside `zorrow-cli`).
     pub fn build(self) -> Result<McpHttpClient> {
-        let _ = Url::parse(&self.base_url).map_err(|e| {
-            McpError::Network(zorrow_core::ZorrowError::Network(
-                format!("invalid base URL `{}`: {}", self.base_url, e),
-            ))
-        })?;
+        url::Url::parse(&self.base_url).map_err(|e| McpError::Network(
+            zorrow_core::ZorrowError::Network(format!("invalid base URL `{}`: {}", self.base_url, e)),
+        ))?;
         Ok(McpHttpClient::from_parts(
             self.base_url,
             self.token,
@@ -71,17 +63,16 @@ impl Builder {
     }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Client state
-// ─────────────────────────────────────────────────────────────────────────────
-
 /// Holds shared mutable state for one connection to a remote MCP server.
 struct State {
     initialized: bool,
     capabilities: Option<Value>,
     server_info: Option<ServerInfo>,
     next_id: u64,
-    sse_tx: Option<mpsc::Sender<SseEvent>>,
+    /// Set while the SSE reconnect loop is running. When `None`, no loop exists.
+    sse_tx: Option<oneshot::Sender<()>>,
+    /// Subscriber senders; when an event arrives, send it to each and remove broken ones.
+    subscribers: Vec<oneshot::Sender<SseEvent>>,
 }
 
 impl State {
@@ -105,7 +96,6 @@ pub struct McpHttpClient {
 }
 
 impl McpHttpClient {
-    // Exposed only for tests / advanced scenarios that need an alternative constructor.
     pub(crate) fn from_parts(
         origin: String,
         token: String,
@@ -123,6 +113,7 @@ impl McpHttpClient {
                 server_info: None,
                 next_id: 1,
                 sse_tx: None,
+                subscribers: Vec::new(),
             })),
         }
     }
@@ -134,8 +125,7 @@ impl McpHttpClient {
     // ─── Lifecycle ----------------------------------------------------------
 
     /// Perform the MCP `initialize` handshake followed by `notifications/initialized`.
-    /// If `auto_subscribe` is true, also spawns the SSE listener and returns its sender
-    /// via [`McpHttpClient::subscribe`] once started.
+    /// If `auto_subscribe` is true, also spawns the SSE listener.
     pub async fn connect(&mut self, auto_subscribe: bool) -> Result<()> {
         let init_params = serde_json::json!({
             "protocolVersion": self.protocol_version,
@@ -186,6 +176,7 @@ impl McpHttpClient {
     pub async fn disconnect(&mut self) {
         let mut st = self.state.lock().await;
         st.sse_tx.take();
+        st.subscribers.clear();
         st.initialized = false;
         st.capabilities.take();
         st.server_info.take();
@@ -227,26 +218,20 @@ impl McpHttpClient {
 
     // ─── Subscriptions ------------------------------------------------------
 
-    /// Spawn an SSE listener if one isn't already running, then register a new receiver.
-    /// Multiple callers can subscribe independently to the same stream.
-    pub async fn subscribe(&self) -> mpsc::Receiver<SseEvent> {
-        let st = self.state.lock().await;
+    /// Subscribe to server-pushed SSE events. Returns a stream-like receiver; poll it with
+    /// `tokio::select!` or drive it in a task. Each call starts the SSE listener if needed
+    /// and registers a fresh subscriber, so multiple callers receive independently.
+    pub async fn subscribe(&self) -> oneshot::Receiver<SseEvent> {
+        let mut st = self.state.lock().await;
         if st.sse_tx.is_none() {
             drop(st);
             self.start_sse_listener().await.ok();
+            st = self.state.lock().await;
         }
-        let (_out_tx, out_rx) = mpsc::channel(256);
-        // Register this subscriber's sender with the background task.
-        // The SSE loop reads from the broadcast channel and forwards to all registered subscribers.
-        // For now we just return the receiver; a full broadcast would track out_tx in state.
-        // TODO: implement proper broadcast subscriber tracking.
-        out_rx
-    }
-
-    pub async fn stop_subscribing(&self, _tx: &mpsc::Sender<SseEvent>) {
-        // The broadcast model doesn't support individual unsubscribe.
-        // In a real implementation we'd track subscriber channels and remove them.
-        // For now, the SSE loop ignores closed receivers automatically.
+        // Register this subscriber before dropping the lock so the SSE loop can see it.
+        let (tx, rx) = oneshot::channel();
+        st.subscribers.push(tx);
+        rx
     }
 
     // ─── State accessors ----------------------------------------------------
@@ -312,16 +297,16 @@ impl McpHttpClient {
         if st.sse_tx.is_some() {
             return Ok(()); // already running
         }
-        let (tx, _rx) = mpsc::channel::<SseEvent>(256);
-        st.sse_tx = Some(tx.clone());
+        let (exit_tx, exit_rx) = oneshot::channel();
+        st.sse_tx = Some(exit_tx);
         drop(st);
         let client = self.clone_for_task();
+        let exit_rx = exit_rx; // capture for move
         tokio::spawn(async move {
-            let result = client.run_sse_loop(tx).await; // Pass sender to broadcast to
+            let result = client.run_sse_loop(exit_rx).await;
             if let Err(e) = result {
                 log::warn!("SSE loop ended unexpectedly: {e}");
             }
-            // On exit, clear the sender so reconnect works.
             let mut st = client.state.lock().await;
             st.sse_tx.take();
         });
@@ -338,12 +323,16 @@ impl McpHttpClient {
         }
     }
 
-    async fn run_sse_loop(&self, broadcast_tx: mpsc::Sender<SseEvent>) -> Result<()> {
-        // Reconnect loop with exponential backoff.
+    async fn run_sse_loop(
+        &self,
+        mut exit_rx: oneshot::Receiver<()>,
+    ) -> Result<()> {
         let mut delay_ms: u64 = 500;
         loop {
-            if let Err(e) = self.do_sse_one_shot(&broadcast_tx).await {
-                log::warn!("SSE reconnecting after error: {e}");
+            let result = self.do_sse_one_shot().await;
+            match result {
+                Ok(()) => {}
+                Err(e) => log::warn!("SSE reconnecting after error: {e}"),
             }
             tokio::time::sleep(tokio::time::Duration::from_millis(delay_ms)).await;
             delay_ms = (delay_ms * 2).min(30_000);
@@ -351,11 +340,15 @@ impl McpHttpClient {
             if self.state.lock().await.sse_tx.is_none() {
                 break;
             }
+            // Also bail if the caller explicitly asked to stop.
+            if exit_rx.try_recv().is_ok() {
+                break;
+            }
         }
         Ok(())
     }
 
-    async fn do_sse_one_shot(&self, broadcast_tx: &mpsc::Sender<SseEvent>) -> Result<()> {
+    async fn do_sse_one_shot(&self) -> Result<()> {
         let url = format!("{}/sse", self.origin.trim_end_matches('/'));
         let res = ureq::get(&url)
             .set("Authorization", &format!("Bearer {}", self.token))
@@ -367,7 +360,6 @@ impl McpHttpClient {
         if !(200..300).contains(&res.status()) {
             return Err(McpError::UnexpectedStatus(res.status(), String::new()));
         }
-        // Stream lines until the connection drops or the sender is gone.
         let reader = res.into_reader();
         let mut buf_reader = std::io::BufReader::new(reader);
         let mut line = String::new();
@@ -382,7 +374,16 @@ impl McpHttpClient {
                         name: std::mem::take(&mut event_name),
                         data: std::mem::take(&mut event_data),
                     };
-                    let _ = broadcast_tx.send(ev).await;
+                    // Forward to all registered subscribers before draining.
+                    let mut alive = Vec::new();
+                    {
+                        let mut st = self.state.lock().await;
+                        std::mem::swap(&mut st.subscribers, &mut alive);
+                        drop(st);
+                    }
+                    for tx in alive {
+                        let _ = tx.send(ev.clone());
+                    }
                 }
                 continue;
             }
