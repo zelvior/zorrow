@@ -2,10 +2,10 @@
 //!
 //! Stores paired device configurations in ~/.config/zorrow/links.json
 
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
-use serde::{Deserialize, Serialize};
 use zorrow_core::{ZResult, ZorrowError};
 
 /// A paired Zorrow Link device profile.
@@ -58,7 +58,9 @@ impl DeviceStore {
     /// Remove a device profile by name.
     pub fn remove(&mut self, name: &str) -> ZResult<bool> {
         let removed = self.profiles.remove(name).is_some();
-        if removed { self.save()?; }
+        if removed {
+            self.save()?;
+        }
         Ok(removed)
     }
 
@@ -104,15 +106,18 @@ pub fn parse_pairing(input: &str, name: Option<String>) -> ZResult<DeviceProfile
             .map_err(|e| ZorrowError::Config(format!("invalid pairing URI: {e}")))?;
         // Format: zorrowlink://pair?host=...&port=...&token=...
         // The "authority" segment is just the action name; real values live in query pairs.
-        let host = url.query_pairs()
+        let host = url
+            .query_pairs()
             .find(|(k, _)| k == "host")
             .map(|(_, v)| v.to_string())
             .ok_or_else(|| ZorrowError::Config("pairing URI missing host".into()))?;
-        let port = url.query_pairs()
+        let port = url
+            .query_pairs()
             .find(|(k, _)| k == "port")
             .and_then(|(_, v)| v.parse().ok())
             .unwrap_or(8765);
-        let token = url.query_pairs()
+        let token = url
+            .query_pairs()
             .find(|(k, _)| k == "token")
             .map(|(_, v)| v.to_string())
             .ok_or_else(|| ZorrowError::Config("pairing URI missing token".into()))?;
@@ -121,11 +126,15 @@ pub fn parse_pairing(input: &str, name: Option<String>) -> ZResult<DeviceProfile
         // Try JSON
         let val: serde_json::Value = serde_json::from_str(input)
             .map_err(|e| ZorrowError::Config(format!("invalid pairing JSON: {e}")))?;
-        let host = val.get("host").and_then(|v| v.as_str())
+        let host = val
+            .get("host")
+            .and_then(|v| v.as_str())
             .ok_or_else(|| ZorrowError::Config("pairing JSON missing host".into()))?
             .to_string();
         let port = val.get("port").and_then(|v| v.as_u64()).unwrap_or(8765) as u16;
-        let token = val.get("token").and_then(|v| v.as_str())
+        let token = val
+            .get("token")
+            .and_then(|v| v.as_str())
             .ok_or_else(|| ZorrowError::Config("pairing JSON missing token".into()))?
             .to_string();
         (host, port, token)
@@ -148,7 +157,11 @@ mod tests {
     #[test]
     fn parse_uri() {
         // The authority segment ("pair") is a no-op; real values are in query pairs.
-        let p = parse_pairing("zorrowlink://pair?host=192.168.1.10&port=8765&token=abc", Some("test".into())).unwrap();
+        let p = parse_pairing(
+            "zorrowlink://pair?host=192.168.1.10&port=8765&token=abc",
+            Some("test".into()),
+        )
+        .unwrap();
         assert_eq!(p.host, "192.168.1.10");
         assert_eq!(p.port, 8765);
         assert_eq!(p.token, "abc");

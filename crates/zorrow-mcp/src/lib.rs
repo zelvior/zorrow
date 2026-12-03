@@ -706,7 +706,6 @@ pub fn cdp_runtime(cdp_endpoint: String) -> ZResult<Arc<Runtime>> {
     Ok(Arc::new(rt))
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

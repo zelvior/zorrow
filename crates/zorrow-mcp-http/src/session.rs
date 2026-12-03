@@ -6,12 +6,12 @@
 //! the server may not yet implement that variant — we accept whatever it
 //! advertises back.
 
-use super::wire::*;
 use super::errors::{McpError, Result};
+use super::wire::*;
 use serde_json::Value;
 use std::io::BufRead;
 use std::sync::Arc;
-use tokio::sync::{Mutex, mpsc};
+use tokio::sync::{mpsc, Mutex};
 use url::Url;
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -58,9 +58,10 @@ impl Builder {
     /// `.connect()` / `.subscribe()` are called (which they will be inside `zorrow-cli`).
     pub fn build(self) -> Result<McpHttpClient> {
         let _ = Url::parse(&self.base_url).map_err(|e| {
-            McpError::Network(zorrow_core::ZorrowError::Network(
-                format!("invalid base URL `{}`: {}", self.base_url, e),
-            ))
+            McpError::Network(zorrow_core::ZorrowError::Network(format!(
+                "invalid base URL `{}`: {}",
+                self.base_url, e
+            )))
         })?;
         Ok(McpHttpClient::from_parts(
             self.base_url,
@@ -154,27 +155,34 @@ impl McpHttpClient {
                     // Not fatal — newer servers advertise a later date than what this
                     // client was compiled for; continue anyway.
                 }
-                let srv = map.get("serverInfo").cloned().and_then(|s| {
-                    serde_json::from_value(s).ok()
-                });
+                let srv = map
+                    .get("serverInfo")
+                    .cloned()
+                    .and_then(|s| serde_json::from_value(s).ok());
                 let caps = map.get("capabilities").cloned();
                 let mut st = self.state.lock().await;
                 st.initialized = true;
                 st.server_info = srv;
                 st.capabilities = caps;
             }
-            other => return Err(McpError::Deserialize(serde_json::Error::io(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                format!("unexpected initialize result shape: {:?}", other)
-            )))),
+            other => {
+                return Err(McpError::Deserialize(serde_json::Error::io(
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        format!("unexpected initialize result shape: {:?}", other),
+                    ),
+                )))
+            }
         }
         // Send notifications/initialized (id = null) — no response expected.
         let _ = self
             .post("/messages", serde_json::json!({}), None)
             .await
-            .map_err(|_| McpError::Network(zorrow_core::ZorrowError::Network(
-                "failed to send notifications/initialized".into(),
-            )))?;
+            .map_err(|_| {
+                McpError::Network(zorrow_core::ZorrowError::Network(
+                    "failed to send notifications/initialized".into(),
+                ))
+            })?;
         if auto_subscribe {
             self.start_sse_listener().await?;
         }
@@ -216,11 +224,13 @@ impl McpHttpClient {
     /// Health-check the remote server. Cheap round-trip; use sparingly (e.g. 15 s interval).
     pub async fn ping(&self) -> Result<()> {
         self.ensure_initialized()?;
-        let resp = self.post("/messages", serde_json::json!({ "method": "ping" }), None).await?;
+        let resp = self
+            .post("/messages", serde_json::json!({ "method": "ping" }), None)
+            .await?;
         if resp.error.is_some() {
-            return Err(McpError::Network(zorrow_core::ZorrowError::Network(format!(
-                "remote ping error: {:?}", resp.error
-            ))));
+            return Err(McpError::Network(zorrow_core::ZorrowError::Network(
+                format!("remote ping error: {:?}", resp.error),
+            )));
         }
         Ok(())
     }
@@ -266,13 +276,15 @@ impl McpHttpClient {
     // ─── Internal helpers ---------------------------------------------------
 
     async fn post(&self, path: &str, params: Value, id: Option<u64>) -> Result<JsonRpcResponse> {
-        let sid = id.unwrap_or_else(|| {
-            self.state.blocking_lock().next_id()
-        });
+        let sid = id.unwrap_or_else(|| self.state.blocking_lock().next_id());
         let body = JsonRpcRequest {
             jsonrpc: "2.0".into(),
             id: Some(sid),
-            method: params.get("method").and_then(|m| m.as_str()).unwrap_or("").to_string(),
+            method: params
+                .get("method")
+                .and_then(|m| m.as_str())
+                .unwrap_or("")
+                .to_string(),
             params: Some(params),
         };
         let url = format!("{}{}", self.origin.trim_end_matches('/'), path);
@@ -281,9 +293,12 @@ impl McpHttpClient {
             .set("Authorization", &format!("Bearer {}", self.token))
             .set("Content-Type", "application/json")
             .send_string(&json_body)
-            .map_err(|e| McpError::Network(zorrow_core::ZorrowError::Network(format!(
-                "POST {}: {}", path, e
-            ))))?;
+            .map_err(|e| {
+                McpError::Network(zorrow_core::ZorrowError::Network(format!(
+                    "POST {}: {}",
+                    path, e
+                )))
+            })?;
         let status = res.status();
         let text = res.into_string().map_err(|e| {
             McpError::Network(zorrow_core::ZorrowError::Network(format!(
@@ -361,9 +376,9 @@ impl McpHttpClient {
             .set("Authorization", &format!("Bearer {}", self.token))
             .set("Accept", "text/event-stream")
             .call()
-            .map_err(|e| McpError::Network(zorrow_core::ZorrowError::Network(format!(
-                "GET /sse: {e}"
-            ))))?;
+            .map_err(|e| {
+                McpError::Network(zorrow_core::ZorrowError::Network(format!("GET /sse: {e}")))
+            })?;
         if !(200..300).contains(&res.status()) {
             return Err(McpError::UnexpectedStatus(res.status(), String::new()));
         }
