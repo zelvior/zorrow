@@ -1,5 +1,6 @@
 package com.zelvior.zorrowlink.server.tools
 
+import android.content.Context
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.Bitmap
