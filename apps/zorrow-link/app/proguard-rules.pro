@@ -1,6 +1,6 @@
 # Keep Shizuku binder types
--keep class dev.rikka.shizuku.** { *; }
--dontwarn dev.rikka.shizuku.**
+-keep class rikka.shizuku.** { *; }
+-dontwarn rikka.shizuku.**
 
 # Keep NanoHTTPD server handlers
 -keep class fi.iki.elonen.** { *; }
@@ -15,3 +15,6 @@
 
 # Keep AppDependencies fields (referenced by tools via reflection-free static access)
 -keepclassmembers class com.zelvior.zorrowlink.AppDependencies { *; }
+
+# Shizuku instantiates the user service by its component name.
+-keep class com.zelvior.zorrowlink.shizuku.ShellUserService { public <init>(); *; }

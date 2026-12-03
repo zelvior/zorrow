@@ -76,6 +76,9 @@ jobs:
           done
           exit $CODE
 
+      - name: Link feature tests
+        run: cargo test -p zorrow-cli --features link --locked
+
       - name: Release build (x86_64, size-optimized)
         run: cargo build --release --workspace
 
@@ -127,3 +130,16 @@ jobs:
           name: zorrow-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
           path: target/release/zorrow
           if-no-files-found: error
+
+  android:
+    name: Android compile · unit tests · debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build and test Android app
+        working-directory: apps/zorrow-link
+        run: ./gradlew testDebugUnitTest assembleDebug

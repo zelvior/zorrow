@@ -2,6 +2,9 @@ package com.zelvior.zorrowlink.server
 
 import android.content.Context
 import android.util.Log
+import com.zelvior.zorrowlink.server.tools.*
+import fi.iki.elonen.NanoHTTPD.Response.Status.*
+import java.util.concurrent.LinkedBlockingQueue
 import fi.iki.elonen.NanoHTTPD
 import org.json.JSONArray
 import org.json.JSONObject
@@ -26,7 +29,7 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
     private val messageEndpoint = "/messages?sessionId=$sessionId"
     private val logEntries = ArrayList<String>()
     private val MAX_LOG = 50
-    private val eventQueue = ArrayList<Pair<String, String>>()
+    private val eventQueue = LinkedBlockingQueue<Pair<String, String>>()
     private val sseClients = ArrayList<SseClient>()
 
     private val sseThread = Thread({ runSseLoop() }, "zorrow-sse").apply { isDaemon = true }
@@ -34,7 +37,7 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
 
     class SseClient(val socket: Socket, val pw: PrintWriter)
 
-    override fun start(): Boolean {
+    fun startServer(): Boolean {
         return try {
             super.start()
             Log.i(TAG, "Started on port $port")
@@ -79,10 +82,9 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
     /** Drains events to active clients. */
     private fun runWriterLoop() {
         while (!Thread.currentThread().isInterrupted) {
-            var entry: Pair<String, String>? = null
-            synchronized(eventQueue) {
-                if (eventQueue.isEmpty()) { synchronized(eventQueue) { eventQueue.wait(1000L) } }
-                else entry = eventQueue.removeAt(0)
+            val entry = try { eventQueue.take() } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
             }
             if (entry != null) {
                 val body = "event: ${entry.first}\ndata: ${entry.second}\n\n"
@@ -98,7 +100,7 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
     }
 
     fun broadcast(name: String, data: String) {
-        synchronized(eventQueue) { eventQueue.add(name to data); eventQueue.notifyAll() }
+        eventQueue.put(name to data)
     }
 
     override fun serve(session: IHTTPSession): Response {
@@ -116,9 +118,11 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
             return newFixedLengthResponse(FORBIDDEN, "application/json",
                 """{"jsonrpc":"2.0","id":null,"error":{"code":-32001,"message":"Unauthorized"}}""")
         }
-        val body = session.parseBody(mapOf()).toMap()["postdata"]?.toString() ?: "{}"
-        addLog("POST <- ${body.take(150)}")
-        return try {
+        val result = try {
+            val files = HashMap<String, String>()
+            session.parseBody(files)
+            val body = files["postdata"] ?: "{}"
+            addLog("POST <- ${body.take(150)}")
             val req = JSONObject(body)
             val id = req.opt("id")
             when {
@@ -133,6 +137,7 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
             Log.e(TAG, "Error", e)
             jsonRpcError(null, -32600, e.message ?: "Invalid request")
         }
+        return newFixedLengthResponse(OK, "application/json", result.toString())
     }
 
     private fun initializeResult() = JSONObject().apply {
@@ -142,20 +147,20 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
     }
 
     private fun toolsListResult() = JSONObject().put("tools", JSONArray().apply {
-        add(toolDef("device_status", "Get device info (OS, ABI, battery, RAM)", null))
-        add(toolDef("ui_get_tree", "Dump UI hierarchy as compact JSON tree", schemaBool("compact")))
-        add(toolDef("ui_tap", "Tap screen at coordinates", schemaCoords()))
-        add(toolDef("ui_swipe", "Swipe between points", schemaSwipe()))
-        add(toolDef("ui_input_text", "Type text into focused field", schemaText(false)))
-        add(toolDef("ui_keyevent", "Send key event code (3=Home,4=Back,26=Power)", schemaInt("keycode")))
-        add(toolDef("ui_screenshot", "Capture screen as base64 JPEG", schemaScreenshot()))
-        add(toolDef("app_list", "List installed apps", schemaBool("includeSystem")))
-        add(toolDef("app_launch", "Launch app by package name", schemaString("packageName")))
-        add(toolDef("clipboard_get", "Read clipboard content", null))
-        add(toolDef("clipboard_set", "Write to clipboard", schemaText(true)))
-        add(toolDef("notifications_get", "Read active notifications", schemaInt("limit")))
-        add(toolDef("web_render", "Render URL in headless WebView", schemaWebRender()))
-        add(toolDef("shell_exec", "Execute shell command (requires permission)", schemaShell()))
+        put(toolDef("device_status", "Get device info (OS, ABI, battery, RAM)", null))
+        put(toolDef("ui_get_tree", "Dump UI hierarchy as compact JSON tree", schemaBool("compact")))
+        put(toolDef("ui_tap", "Tap screen at coordinates", schemaCoords()))
+        put(toolDef("ui_swipe", "Swipe between points", schemaSwipe()))
+        put(toolDef("ui_input_text", "Type text into focused field", schemaText(false)))
+        put(toolDef("ui_keyevent", "Send key event code (3=Home,4=Back,26=Power)", schemaInt("keycode")))
+        put(toolDef("ui_screenshot", "Capture screen as base64 JPEG", schemaScreenshot()))
+        put(toolDef("app_list", "List installed apps", schemaBool("includeSystem")))
+        put(toolDef("app_launch", "Launch app by package name", schemaString("packageName")))
+        put(toolDef("clipboard_get", "Read clipboard content", null))
+        put(toolDef("clipboard_set", "Write to clipboard", schemaText(true)))
+        put(toolDef("notifications_get", "Read active notifications", schemaInt("limit")))
+        put(toolDef("web_render", "Render URL in headless WebView", schemaWebRender()))
+        put(toolDef("shell_exec", "Execute shell command (requires permission)", schemaShell()))
     })
 
     private fun toolDef(name: String, desc: String, params: JSONObject?) = JSONObject().also {
@@ -166,14 +171,14 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
         put("type", "object"); put("properties", JSONObject().put(n, JSONObject().put("type", "boolean"))); put("required", JSONArray().put(n))
     }
     private fun schemaCoords() = JSONObject().apply {
-        put("type", "object"); put("properties", JSONObject().apply { put("x", JSONObject().put("type", "integer")); put("y", JSONObject().put("type", "integer")) }); put("required", JSONArray().apply { add("x"); add("y") })
+        put("type", "object"); put("properties", JSONObject().apply { put("x", JSONObject().put("type", "integer")); put("y", JSONObject().put("type", "integer")) }); put("required", JSONArray().apply { put("x"); put("y") })
     }
     private fun schemaSwipe() = JSONObject().apply {
         put("type", "object"); put("properties", JSONObject().apply {
             put("x1", JSONObject().put("type", "integer")); put("y1", JSONObject().put("type", "integer"))
             put("x2", JSONObject().put("type", "integer")); put("y2", JSONObject().put("type", "integer"))
             put("durationMs", JSONObject().put("type", "integer").put("default", 300))
-        }); put("required", JSONArray().apply { add("x1"); add("y1"); add("x2"); add("y2") })
+        }); put("required", JSONArray().apply { put("x1"); put("y1"); put("x2"); put("y2") })
     }
     private fun schemaText(required: Boolean = false) = JSONObject().apply {
         put("type", "object"); put("properties", JSONObject().put("text", JSONObject().put("type", "string")))
@@ -216,7 +221,8 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
             jsonRpcOk(id, JSONObject().put("content", content))
         } catch (e: Exception) {
             Log.e(TAG, "Tool error: $name", e)
-            jsonRpcOk(id, JSONArray().apply { add(JSONObject().put("type", "text").put("text", "Error: ${e.message}")) })
+            jsonRpcOk(id, JSONObject().put("isError", true).put("content",
+                JSONArray().put(toolsText("Error: ${e.message}"))))
         }
     }
 
@@ -244,8 +250,8 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
 
     private fun toolsText(t: String) = JSONObject().put("type", "text").put("text", t)
     private fun toolsImage(b: String) = JSONObject().put("type", "image").put("data", b).put("mimeType", "image/jpeg")
-    private fun jsonRpcOk(id: Any?, result: Any? = JSONObject()) = JSONObject().put("jsonrpc", "2.0").put("id", id).put("result", result)
-    private fun jsonRpcError(id: Any?, code: Int, msg: String) = JSONObject().apply { put("jsonrpc", "2.0"); put("id", id); put("error", JSONObject().put("code", code).put("message", msg)) }
+    private fun jsonRpcOk(id: Any?, result: Any? = JSONObject()) = JSONObject().put("jsonrpc", "2.0").put("id", id ?: JSONObject.NULL).put("result", result)
+    private fun jsonRpcError(id: Any?, code: Int, msg: String) = JSONObject().apply { put("jsonrpc", "2.0"); put("id", id ?: JSONObject.NULL); put("error", JSONObject().put("code", code).put("message", msg)) }
 
     fun addLog(msg: String) {
         synchronized(logEntries) {

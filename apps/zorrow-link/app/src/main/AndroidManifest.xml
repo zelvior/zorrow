@@ -41,7 +41,7 @@
             android:foregroundServiceType="connectedDevice|dataSync" />
 
         <provider
-            android:name="dev.rikka.shizuku.ShizukuProvider"
+            android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"
             android:multiprocess="false"
             android:enabled="true"

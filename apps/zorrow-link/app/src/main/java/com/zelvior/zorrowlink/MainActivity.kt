@@ -79,7 +79,7 @@ class MainActivity : AppCompatActivity() {
             binding.statusBadge.text = getString(R.string.status_offline)
             binding.statusBadge.setBackgroundColor(getColor(android.R.color.holo_red_dark))
         } else {
-            val ok = McpServer.instance.start()
+            val ok = McpServer.instance.startServer()
             if (ok) {
                 startService(Intent(this, ZorrowLinkService::class.java))
                 serviceRunning = true
