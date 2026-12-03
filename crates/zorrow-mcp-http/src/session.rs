@@ -295,8 +295,7 @@ impl McpHttpClient {
         if !(200..300).contains(&status) {
             return Err(McpError::UnexpectedStatus(status, text));
         }
-        let resp: JsonRpcResponse =
-            serde_json::from_str(&text).map_err(McpError::Deserialize)?;
+        let resp: JsonRpcResponse = serde_json::from_str(&text).map_err(McpError::Deserialize)?;
         Ok(resp)
     }
 
