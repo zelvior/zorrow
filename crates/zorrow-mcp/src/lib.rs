@@ -678,7 +678,7 @@ pub fn text_runtime() -> ZResult<Arc<Runtime>> {
     Ok(Arc::new(rt))
 }
 
-/// A runtime built with the CDP backend (Chromium / Lightpanda via WebSocket).
+/// A runtime built with the CDP backend (Chromium via WebSocket).
 #[cfg(not(feature = "cdp"))]
 pub fn cdp_runtime(_cdp_endpoint: String) -> ZResult<Arc<Runtime>> {
     Err(zorrow_core::ZorrowError::Unsupported {
@@ -687,7 +687,7 @@ pub fn cdp_runtime(_cdp_endpoint: String) -> ZResult<Arc<Runtime>> {
     })
 }
 
-/// A runtime built with the CDP backend (Chromium / Lightpanda via WebSocket).
+/// A runtime built with the CDP backend (Chromium via WebSocket).
 #[cfg(feature = "cdp")]
 pub fn cdp_runtime(cdp_endpoint: String) -> ZResult<Arc<Runtime>> {
     use zorrow_backend_cdp::CdpBackend;

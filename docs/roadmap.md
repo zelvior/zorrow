@@ -24,12 +24,11 @@ Status markers: ✅ done · 🚧 in progress · ❌ not started. Updated 2026-11
   - ✅ Cookies sent/received per domain (storage: Partial)
   - ✅ Form submit with method awareness (GET query string / POST urlencoded body)
   - ✅ Filled field tracking for form submission
-- 🚧 CDP adapter: drive installed Chromium, lean `headless_shell` builds, and
-  Lightpanda (process-isolated, AGPL-safe) — one adapter, three engines
+- 🚧 CDP adapter: drive installed Chromium and lean `headless_shell` builds
   (see docs/engine-strategy.md)
   - ✅ headless `--dump-dom` backend (JS-rendered observations)
   - ✅ full WebSocket CDP backend (`zorrow-backend-cdp`, actions, screenshots, real DOM)
-  - ❌ Lightpanda evaluation, headless_shell builds
+  - ❌ headless_shell builds
 - 🚧 OS-webview adapter (`zorrow-backend-webview`, WebView2/WebKitGTK/WKWebView)
   - ✅ basic skeleton: navigation + JS-rendered DOM via `evaluate_script`
   - ❌ persistent webview pool / headless mode / cookie access

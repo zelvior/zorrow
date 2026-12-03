@@ -164,7 +164,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"page.open","params":{"url":"https://exam
   | ./target/release/zorrow serve
 ```
 
-**With Chromium / Lightpanda** (CDP backend + optional auto-launch):
+**With Chromium** (CDP backend + optional auto-launch):
 
 ```bash
 # Build with CDP support (drives installed Chromium via WebSocket)
@@ -192,7 +192,7 @@ the exact `export`/`setx` lines you need to add to your shell.
 
 # Or target a specific backend
 ./target/release/zorrow setup --backend text     # default, no external deps
-./target/release/zorrow setup --backend cdp      # Chromium / Lightpanda via CDP
+./target/release/zorrow setup --backend cdp      # Chromium via CDP
 ./target/release/zorrow setup --backend webview  # OS webview (WebKitGTK / WebView2)
 ./target/release/zorrow setup --backend quickjs  # QuickJS-NG JS engine (needs C toolchain)
 
@@ -206,7 +206,7 @@ the exact `export`/`setx` lines you need to add to your shell.
 | Backend | Wizard actions |
 |---|---|
 | **text** | Writes `~/.config/zorrow/zorrow.toml` with `backend = "text"` and default budgets. No system deps. |
-| **cdp** | Detects installed Chromium (`chromium`, `google-chrome`, `chrome`, `msedge`), offers to launch it with `--remote-debugging-port=9222`, detects Lightpanda if in `PATH`, writes `cdp_endpoint = "ws://127.0.0.1:9222/json"` (or Lightpanda port). Requires `--features cdp` at build time. |
+| **cdp** | Detects installed Chromium (`chromium`, `google-chrome`, `chrome`, `msedge`), offers to launch it with `--remote-debugging-port=9222`, writes `cdp_endpoint = "ws://127.0.0.1:9222/json"`. Requires `--features cdp` at build time. |
 | **webview** | Checks for `webkit2gtk-4.1` (Linux), `WebView2` runtime (Windows), or `WebKit` (macOS); writes `backend = "webview"`. Requires system library at build time. |
 | **quickjs** | Verifies a working C toolchain (cc + ar), writes `backend = "quickjs"`. Requires `--features quickjs` at build time. |
 
@@ -370,7 +370,7 @@ handshake over the network — not Zorrow's own work. Cold binary start is
 │           │  ├─ cookies per domain            ✅                   │
 │           │  ├─ form submit GET/POST          ✅                   │
 │           │  └─ filled field tracking         ✅                   │
-│           ├─ backend: cdp                    ✅ (WebSocket; Chromium + Lightpanda) │
+│           ├─ backend: cdp                    ✅ (WebSocket; Chromium) │
 │           ├─ bridge: quickjs-ng            ✅ stub · 🚧 engine    │
 │           └─ own component: compact DOM    ✅                     │
 ├────────────────────────────────────────────────────────────────────┤
@@ -385,7 +385,7 @@ handshake over the network — not Zorrow's own work. Cold binary start is
 | `zorrow-dom` | Zorrow-owned compact DOM, iterative walkers, text extraction |
 | `zorrow-engine-api` | the `EngineAdapter` boundary + honest `EngineCapabilities` |
 | `zorrow-backend-text` | first backend: fetch + parse + observation builders |
-| `zorrow-backend-cdp` | CDP WebSocket backend (Chromium/Lightpanda), screenshots, real JS |
+| `zorrow-backend-cdp` | CDP WebSocket backend (Chromium), screenshots, real JS |
 | `zorrow-runtime` | multi-context session layer (cookies, IndexedDB, history persistence) |
 | `zorrow-mcp` | MCP stdio server (11 tools + 1 resource) with text/cdp runtimes |
 | `zorrow-cli` | the `zorrow` binary (CLI commands + setup wizard) |

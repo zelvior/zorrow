@@ -35,20 +35,6 @@ What the flags do **not** change:
 poor *foundation*. Zorrow consumes it, if at all, through the CDP adapter as
 an external process maintained by someone else.
 
-### Option 2a — Lightpanda (Zig, agent-first headless browser)
-
-Repo facts: 42.7k stars, ~12.6k commits, active daily (layout box-model work
-in recent commits), Debian APT distribution, **AGPL-3.0**, V8 for JavaScript.
-
-- Closest philosophical peer to Zorrow's agent-first thesis; independently
-  validates the category.
-- V8 → same modern-OS floor as Obscura; not a legacy lane.
-- **AGPL-3.0:** Zorrow (GPL-3.0) must not link AGPL code. Process-isolated
-  adapter use is fine and is the only sanctioned integration path.
-
-**Verdict:** competitor and potential adapter target via its CDP server;
-never a linked dependency.
-
 ### Option 2b — Playwright's WebKit (JavaScriptCore)
 
 Smaller than Chromium and JSC instead of V8, but it is a CI automation
@@ -83,9 +69,8 @@ for specific niches.
 
 ## Backend priority (resulting order)
 
-1. **CDP adapter** — one adapter, three engines: stock Chrome/Chromium, lean
-   `headless_shell` builds, and Lightpanda (process-isolated). Unlocks JS,
-   actions, screenshots, and SPA coverage.
+1. **CDP adapter** — one adapter, two engines: stock Chrome/Chromium and lean
+   `headless_shell`. Unlocks JS, actions, screenshots, and SPA coverage.
 2. **OS webview adapter** (WebView2 / WebKitGTK) — zero-install engine from
    the platform.
 3. **Servo adapter** — evaluate once embedding APIs stabilize; stylo and
@@ -93,5 +78,5 @@ for specific niches.
 4. **Native QuickJS-NG track** — the only route to the legacy lane; carries
    Zorrow's own-engine bet.
 
-License note maintained by rule: AGPL backends (Lightpanda) are consumed as
+License note maintained by rule: AGPL third-party browsers are consumed as
 separate processes only; MPL-2.0 components (Servo crates) may be linked.
