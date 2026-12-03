@@ -148,7 +148,7 @@ jobs:
           CODE=$?
           echo "$OUT"
           if [ $CODE -ne 0 ]; then
-            echo "$OUT" | grep -E '^e: |error:| FAILED|^\* What went wrong:|^> ' | head -80 | while IFS= read -r line; do
+            echo "$OUT" | grep -E '^e: |error:| FAILED|^\* What went wrong:|^> ' | grep -v '^> Task ' | head -10 | while IFS= read -r line; do
               echo "::error::$line"
             done
             find app/build/test-results -name 'TEST-*.xml' -exec cat {} \; 2>/dev/null | head -c 30000 | while IFS= read -r line; do
