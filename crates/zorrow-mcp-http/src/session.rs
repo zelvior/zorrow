@@ -296,7 +296,7 @@ impl McpHttpClient {
             return Err(McpError::UnexpectedStatus(status, text));
         }
         let resp: JsonRpcResponse =
-            serde_json::from_str(&text).map_err(|e| McpError::Deserialize(e))?;
+            serde_json::from_str(&text).map_err(McpError::Deserialize)?;
         Ok(resp)
     }
 
@@ -401,11 +401,10 @@ impl McpHttpClient {
                 }
                 continue;
             }
-            if line.starts_with("event:") {
-                event_name = line["event:".len()..].trim().to_string();
-            } else if line.starts_with("data:") {
-                let d = line["data:".len()..].trim().to_string();
-                event_data.push_str(&d);
+            if let Some(rest) = line.strip_prefix("event:") {
+                event_name = rest.trim().to_string();
+            } else if let Some(rest) = line.strip_prefix("data:") {
+                event_data.push_str(rest.trim());
                 event_data.push('\n');
             }
         }
