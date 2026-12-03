@@ -1,0 +1,262 @@
+package com.zelvior.zorrowlink.server
+
+import android.content.Context
+import android.util.Log
+import fi.iki.elonen.NanoHTTPD
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.PrintWriter
+import java.net.ServerSocket
+import java.net.Socket
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.random.Random
+import com.zelvior.zorrowlink.settings.PreferencesHelper
+
+class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getServerPort()) {
+    companion object {
+        private const val TAG = "McpServer"
+        @Volatile private var sInstance: McpServer? = null
+        val instance: McpServer get() = sInstance ?: throw IllegalStateException("Not initialized")
+        fun init(ctx: Context) { if (sInstance == null) sInstance = McpServer(ctx.applicationContext) }
+    }
+
+    private val sessionId = generateSessionId()
+    private val messageEndpoint = "/messages?sessionId=$sessionId"
+    private val logEntries = ArrayList<String>()
+    private val MAX_LOG = 50
+    private val eventQueue = ArrayList<Pair<String, String>>()
+    private val sseClients = ArrayList<SseClient>()
+
+    private val sseThread = Thread({ runSseLoop() }, "zorrow-sse").apply { isDaemon = true }
+    private val writerThread = Thread({ runWriterLoop() }, "zorrow-sse-writer").apply { isDaemon = true }
+
+    class SseClient(val socket: Socket, val pw: PrintWriter)
+
+    override fun start(): Boolean {
+        return try {
+            super.start()
+            Log.i(TAG, "Started on port $port")
+            sseThread.start()
+            writerThread.start()
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to start", e)
+            false
+        }
+    }
+
+    override fun stop() {
+        synchronized(sseClients) { sseClients.forEach { it.socket.close() }; sseClients.clear() }
+        synchronized(eventQueue) { eventQueue.clear() }
+        try { sseThread.interrupt(); writerThread.interrupt() } catch (_: Exception) {}
+        try { super.stop() } catch (_: Exception) {}
+    }
+
+    /** Listens for incoming SSE connections on a separate ServerSocket sharing the same port. */
+    private fun runSseLoop() {
+        var ss: ServerSocket? = null
+        try {
+            ss = ServerSocket(port)
+            ss.soTimeout = 0
+            while (!Thread.currentThread().isInterrupted) {
+                val sock = try { ss.accept() } catch (e: Exception) { continue }
+                val reader = sock.getInputStream().bufferedReader(java.nio.charset.Charsets.UTF_8)
+                val line = reader.readLine()
+                if (line != null && line.startsWith("GET /sse")) {
+                    while (reader.readLine()?.isNotBlank() == true) {} // drain headers
+                    synchronized(sseClients) {
+                        sseClients.add(SseClient(sock, PrintWriter(sock.getOutputStream(), true)))
+                        addLog("SSE connected from ${sock.remoteSocketAddress}")
+                    }
+                } else { sock.close() }
+            }
+        } catch (e: Exception) { if (!Thread.currentThread().isInterrupted) Log.w(TAG, "SSE loop ended", e) }
+        finally { try { ss?.close() } catch (_: Exception) {} }
+    }
+
+    /** Drains events to active clients. */
+    private fun runWriterLoop() {
+        while (!Thread.currentThread().isInterrupted) {
+            var entry: Pair<String, String>? = null
+            synchronized(eventQueue) {
+                if (eventQueue.isEmpty()) { synchronized(eventQueue) { eventQueue.wait(1000L) } }
+                else entry = eventQueue.removeAt(0)
+            }
+            if (entry != null) {
+                val body = "event: ${entry.first}\ndata: ${entry.second}\n\n"
+                synchronized(sseClients) {
+                    sseClients.removeAll { c ->
+                        try { c.pw.write(body); c.pw.flush(); false }
+                        catch (_: Exception) { c.socket.close(); true }
+                    }
+                    updateClientCount()
+                }
+            }
+        }
+    }
+
+    fun broadcast(name: String, data: String) {
+        synchronized(eventQueue) { eventQueue.add(name to data); eventQueue.notifyAll() }
+    }
+
+    override fun serve(session: IHTTPSession): Response {
+        val path = session.uri.split("?").firstOrNull() ?: ""
+        return when {
+            path in listOf("/messages", "/mcp") -> handleMessages(session)
+            path == "/health" -> newChunkedResponse(OK, "text/plain", java.io.ByteArrayInputStream("OK".toByteArray()))
+            else -> newFixedLengthResponse(NOT_FOUND, "application/json", """{"error":"not found"}""")
+        }
+    }
+
+    private fun handleMessages(session: IHTTPSession): Response {
+        val auth = session.headers["authorization"] ?: ""
+        if (!auth.startsWith("Bearer ") || auth.substring(7) != PreferencesHelper.getToken()) {
+            return newFixedLengthResponse(FORBIDDEN, "application/json",
+                """{"jsonrpc":"2.0","id":null,"error":{"code":-32001,"message":"Unauthorized"}}""")
+        }
+        val body = session.parseBody(mapOf()).toMap()["postdata"]?.toString() ?: "{}"
+        addLog("POST <- ${body.take(150)}")
+        return try {
+            val req = JSONObject(body)
+            val id = req.opt("id")
+            when {
+                req.optString("method") == "initialize" -> jsonRpcOk(id, initializeResult())
+                req.optString("method") == "notifications/initialized" -> jsonRpcOk(id)
+                req.optString("method") == "tools/list" -> jsonRpcOk(id, toolsListResult())
+                req.optString("method") == "tools/call" -> toolCallResult(req.optJSONObject("params"), id)
+                req.optString("method") == "ping" -> jsonRpcOk(id)
+                else -> jsonRpcError(id, -32601, "Method not found: ${req.optString("method", "")}")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error", e)
+            jsonRpcError(null, -32600, e.message ?: "Invalid request")
+        }
+    }
+
+    private fun initializeResult() = JSONObject().apply {
+        put("protocolVersion", "2024-11-05")
+        put("capabilities", JSONObject().apply { put("tools", JSONObject()); put("resources", JSONObject()); put("prompts", JSONObject()) })
+        put("serverInfo", JSONObject().apply { put("name", "zorrow-link"); put("version", "0.1.0") })
+    }
+
+    private fun toolsListResult() = JSONObject().put("tools", JSONArray().apply {
+        add(toolDef("device_status", "Get device info (OS, ABI, battery, RAM)", null))
+        add(toolDef("ui_get_tree", "Dump UI hierarchy as compact JSON tree", schemaBool("compact")))
+        add(toolDef("ui_tap", "Tap screen at coordinates", schemaCoords()))
+        add(toolDef("ui_swipe", "Swipe between points", schemaSwipe()))
+        add(toolDef("ui_input_text", "Type text into focused field", schemaText(false)))
+        add(toolDef("ui_keyevent", "Send key event code (3=Home,4=Back,26=Power)", schemaInt("keycode")))
+        add(toolDef("ui_screenshot", "Capture screen as base64 JPEG", schemaScreenshot()))
+        add(toolDef("app_list", "List installed apps", schemaBool("includeSystem")))
+        add(toolDef("app_launch", "Launch app by package name", schemaString("packageName")))
+        add(toolDef("clipboard_get", "Read clipboard content", null))
+        add(toolDef("clipboard_set", "Write to clipboard", schemaText(true)))
+        add(toolDef("notifications_get", "Read active notifications", schemaInt("limit")))
+        add(toolDef("web_render", "Render URL in headless WebView", schemaWebRender()))
+        add(toolDef("shell_exec", "Execute shell command (requires permission)", schemaShell()))
+    })
+
+    private fun toolDef(name: String, desc: String, params: JSONObject?) = JSONObject().also {
+        it.put("name", name); it.put("description", desc); params?.let { p -> it.put("inputSchema", p) }
+    }
+
+    private fun schemaBool(n: String) = JSONObject().apply {
+        put("type", "object"); put("properties", JSONObject().put(n, JSONObject().put("type", "boolean"))); put("required", JSONArray().put(n))
+    }
+    private fun schemaCoords() = JSONObject().apply {
+        put("type", "object"); put("properties", JSONObject().apply { put("x", JSONObject().put("type", "integer")); put("y", JSONObject().put("type", "integer")) }); put("required", JSONArray().apply { add("x"); add("y") })
+    }
+    private fun schemaSwipe() = JSONObject().apply {
+        put("type", "object"); put("properties", JSONObject().apply {
+            put("x1", JSONObject().put("type", "integer")); put("y1", JSONObject().put("type", "integer"))
+            put("x2", JSONObject().put("type", "integer")); put("y2", JSONObject().put("type", "integer"))
+            put("durationMs", JSONObject().put("type", "integer").put("default", 300))
+        }); put("required", JSONArray().apply { add("x1"); add("y1"); add("x2"); add("y2") })
+    }
+    private fun schemaText(required: Boolean = false) = JSONObject().apply {
+        put("type", "object"); put("properties", JSONObject().put("text", JSONObject().put("type", "string")))
+        if (required) put("required", JSONArray().put("text"))
+    }
+    private fun schemaInt(n: String) = JSONObject().apply {
+        put("type", "object"); put("properties", JSONObject().put(n, JSONObject().put("type", "integer"))); put("required", JSONArray().put(n))
+    }
+    private fun schemaString(n: String) = JSONObject().apply {
+        put("type", "object"); put("properties", JSONObject().put(n, JSONObject().put("type", "string"))); put("required", JSONArray().put(n))
+    }
+    private fun schemaScreenshot() = JSONObject().apply {
+        put("type", "object"); put("properties", JSONObject().apply {
+            put("scale", JSONObject().put("type", "number").put("default", 0.5))
+            put("quality", JSONObject().put("type", "integer").put("default", 70))
+        })
+    }
+    private fun schemaWebRender() = JSONObject().apply {
+        put("type", "object"); put("properties", JSONObject().apply {
+            put("url", JSONObject().put("type", "string"))
+            put("waitMs", JSONObject().put("type", "integer").put("default", 2000))
+            put("jsScript", JSONObject().put("type", "string"))
+            put("captureScreenshot", JSONObject().put("type", "boolean").put("default", false))
+            put("userAgent", JSONObject().put("type", "string"))
+        }); put("required", JSONArray().put("url"))
+    }
+    private fun schemaShell() = JSONObject().apply {
+        put("type", "object"); put("properties", JSONObject().apply {
+            put("command", JSONObject().put("type", "string"))
+            put("timeoutSec", JSONObject().put("type", "integer").put("default", 10))
+        }); put("required", JSONArray().put("command"))
+    }
+
+    private fun toolCallResult(params: JSONObject?, id: Any?): JSONObject {
+        if (params == null) return jsonRpcError(id, -32602, "Missing params")
+        val name = params.optString("name")
+        val args = params.optJSONObject("arguments") ?: JSONObject()
+        return try {
+            val content = executeTool(name, args)
+            jsonRpcOk(id, JSONObject().put("content", content))
+        } catch (e: Exception) {
+            Log.e(TAG, "Tool error: $name", e)
+            jsonRpcOk(id, JSONArray().apply { add(JSONObject().put("type", "text").put("text", "Error: ${e.message}")) })
+        }
+    }
+
+    private fun executeTool(name: String, args: JSONObject): JSONArray {
+        val c = JSONArray()
+        when (name) {
+            "device_status" -> c.put(toolsText(DeviceStatusTool.execute()))
+            "ui_get_tree" -> c.put(toolsText(UiGetTreeTool.execute(args.optBoolean("compact", true))))
+            "ui_tap" -> c.put(toolsText(UiTapTool.execute(args.getInt("x"), args.getInt("y"))))
+            "ui_swipe" -> c.put(toolsText(UiSwipeTool.execute(args.getInt("x1"), args.getInt("y1"), args.getInt("x2"), args.getInt("y2"), args.optInt("durationMs", 300))))
+            "ui_input_text" -> c.put(toolsText(UiInputTextTool.execute(args.getString("text"), args.optBoolean("pressEnter", false))))
+            "ui_keyevent" -> c.put(toolsText(UiKeyEventTool.execute(args.getInt("keycode"))))
+            "ui_screenshot" -> c.put(toolsImage(UiScreenshotTool.execute(args.optDouble("scale", 0.5), args.optInt("quality", 70))))
+            "app_list" -> c.put(toolsText(AppListTool.execute(args.optBoolean("includeSystem", false))))
+            "app_launch" -> c.put(toolsText(AppLaunchTool.execute(args.getString("packageName"))))
+            "clipboard_get" -> c.put(toolsText(ClipboardGetTool.execute()))
+            "clipboard_set" -> c.put(toolsText(ClipboardSetTool.execute(args.getString("text"))))
+            "notifications_get" -> c.put(toolsText(NotificationsGetTool.execute(args.optInt("limit", 15))))
+            "web_render" -> c.put(toolsText(WebRenderTool.execute(args)))
+            "shell_exec" -> c.put(toolsText(ShellExecTool.execute(args)))
+            else -> throw IllegalArgumentException("Unknown tool: $name")
+        }
+        return c
+    }
+
+    private fun toolsText(t: String) = JSONObject().put("type", "text").put("text", t)
+    private fun toolsImage(b: String) = JSONObject().put("type", "image").put("data", b).put("mimeType", "image/jpeg")
+    private fun jsonRpcOk(id: Any?, result: Any? = JSONObject()) = JSONObject().put("jsonrpc", "2.0").put("id", id).put("result", result)
+    private fun jsonRpcError(id: Any?, code: Int, msg: String) = JSONObject().apply { put("jsonrpc", "2.0"); put("id", id); put("error", JSONObject().put("code", code).put("message", msg)) }
+
+    fun addLog(msg: String) {
+        synchronized(logEntries) {
+            logEntries.add("${SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())} $msg")
+            if (logEntries.size > MAX_LOG) logEntries.removeAt(0)
+        }
+    }
+    val logs: List<String> get() = synchronized(logEntries) { ArrayList(logEntries) }
+    val sessionIdStr: String get() = sessionId
+    val clientCount: Int get() = synchronized(sseClients) { sseClients.count { !it.socket.isClosed && it.socket.isConnected } }
+    val token: String get() = PreferencesHelper.getToken()
+    private fun updateClientCount() { addLog("Clients: $clientCount") }
+    private fun generateSessionId() = ByteArray(16).also { Random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
+}
