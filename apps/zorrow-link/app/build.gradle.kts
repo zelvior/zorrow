@@ -33,7 +33,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
     kotlinOptions { jvmTarget = "11" }
-    buildFeatures { viewBinding = true }
+    testOptions { unitTests.isIncludeAndroidResources = true }
+    buildFeatures { viewBinding = true; aidl = true }
 }
 
 dependencies {
@@ -48,4 +49,5 @@ dependencies {
     implementation("androidx.preference:preference-ktx:1.2.1")
     implementation("com.google.zxing:core:3.5.3")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.11.1")
 }

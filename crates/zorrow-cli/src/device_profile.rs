@@ -82,7 +82,7 @@ impl DeviceStore {
     /// Update last_connected timestamp for a profile.
     pub fn touch_last_connected(&mut self, name: &str) -> ZResult<()> {
         if let Some(p) = self.profiles.get_mut(name) {
-            p.last_connected = Some(chrono::Utc::now().to_rfc3339());
+            p.last_connected = Some(jiff::Timestamp::now().to_string());
             self.save()?;
         }
         Ok(())
@@ -145,7 +145,7 @@ pub fn parse_pairing(input: &str, name: Option<String>) -> ZResult<DeviceProfile
         host,
         port,
         token,
-        created_at: chrono::Utc::now().to_rfc3339(),
+        created_at: jiff::Timestamp::now().to_string(),
         last_connected: None,
     })
 }
@@ -153,6 +153,31 @@ pub fn parse_pairing(input: &str, name: Option<String>) -> ZResult<DeviceProfile
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timestamps_round_trip_and_persist() {
+        let profile = parse_pairing(r#"{"host":"10.0.0.5","token":"xyz"}"#, None).unwrap();
+        let created: jiff::Timestamp = profile.created_at.parse().unwrap();
+        assert!(created <= jiff::Timestamp::now());
+        let path = std::env::temp_dir().join(format!(
+            "zorrow-device-profile-{}-{}.json",
+            std::process::id(),
+            created.as_nanosecond()
+        ));
+        let mut store = DeviceStore {
+            path: path.clone(),
+            profiles: HashMap::new(),
+        };
+        store.upsert(profile.clone()).unwrap();
+        store.touch_last_connected(&profile.name).unwrap();
+        let saved: HashMap<String, DeviceProfile> =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        let saved = &saved[&profile.name];
+        let connected: jiff::Timestamp = saved.last_connected.as_ref().unwrap().parse().unwrap();
+        assert!(connected >= created);
+        assert_eq!(saved.created_at, profile.created_at);
+        fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn parse_uri() {

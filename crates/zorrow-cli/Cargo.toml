@@ -17,7 +17,7 @@ workspace = true
 [features]
 default = []
 cdp = ["zorrow-backend-cdp", "zorrow-mcp/cdp"]
-link = ["zorrow-mcp-http"]
+link = ["zorrow-mcp-http", "dep:jiff"]
 
 [dependencies]
 zorrow-core = { workspace = true }
@@ -34,5 +34,5 @@ zorrow-runtime = { workspace = true }
 dirs = "5.0"
 serde = { workspace = true }
 thiserror = { workspace = true }
-chrono = { workspace = true }
+jiff = { workspace = true, optional = true }
 url = { workspace = true }

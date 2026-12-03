@@ -10,14 +10,9 @@ import com.zelvior.zorrowlink.AppDependencies
 open class BaseTool(val ctx: Context = AppDependencies.context) {
     protected fun memFreeKB(): Long {
         val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-        return if (Build.VERSION.SDK_INT >= 26) {
-            Debug.MemoryInfo().also { am.getProcessMemoryInfo(longArrayOf(android.os.Process.myPid())) }.availMem / 1024
-        } else {
-            val info = Debug.MemoryInfo()
-            am.getMemoryInfo(info)
-            val m = java.util.regex.Pattern.compile("(?i)Avail:\\s+(\\d+)\\s+KB").matcher(info.toString())
-            if (m.find()) m.group(1).toLong() else 0L
-        }
+        val info = android.app.ActivityManager.MemoryInfo()
+        am.getMemoryInfo(info)
+        return info.availMem / 1024
     }
 
     protected fun memTotalKB(): Long {
@@ -53,7 +48,7 @@ open class BaseTool(val ctx: Context = AppDependencies.context) {
     protected fun screenWidth(): Int {
         val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         return if (Build.VERSION.SDK_INT >= 17) {
-            val dm = android.graphics.DisplayMetrics()
+            val dm = android.util.DisplayMetrics()
             wm.defaultDisplay.getRealMetrics(dm)
             dm.widthPixels
         } else @Suppress("DEPRECATION") { wm.defaultDisplay.width }
@@ -62,7 +57,7 @@ open class BaseTool(val ctx: Context = AppDependencies.context) {
     protected fun screenHeight(): Int {
         val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         return if (Build.VERSION.SDK_INT >= 17) {
-            val dm = android.graphics.DisplayMetrics()
+            val dm = android.util.DisplayMetrics()
             wm.defaultDisplay.getRealMetrics(dm)
             dm.heightPixels
         } else @Suppress("DEPRECATION") { wm.defaultDisplay.height }

@@ -1,5 +1,6 @@
 package com.zelvior.zorrowlink.server.tools
 
+import android.content.Context
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.Bitmap
@@ -88,7 +89,7 @@ object ClipboardGetTool : BaseTool(AppDependencies.context) {
     fun execute(): String {
         val cm = AppDependencies.context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val clip = cm.primaryClip
-        return if (clip != null && clip.itemCount > 0) clip.getItem(0).text?.toString() ?: "(empty)" else "(clipboard empty)"
+        return if (clip != null && clip.itemCount > 0) clip.getItemAt(0).text?.toString() ?: "(empty)" else "(clipboard empty)"
     }
 }
 

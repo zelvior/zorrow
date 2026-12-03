@@ -9,6 +9,7 @@ import com.zelvior.zorrowlink.shizuku.ShizukuExecutor
 class ZorrowLinkApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        AppDependencies.init(this)
         PreferencesHelper.init(this)
         ShizukuExecutor.init(this)
         McpServer.init(this)

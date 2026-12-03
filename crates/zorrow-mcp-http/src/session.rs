@@ -201,7 +201,7 @@ impl McpHttpClient {
         let tools = resp
             .result
             .and_then(|r| r["tools"].as_array().cloned())
-            .ok_or_else(|| McpError::MissingField("tools"))?;
+            .ok_or(McpError::MissingField("tools"))?;
         serde_json::from_value(Value::Array(tools)).map_err(McpError::from)
     }
 

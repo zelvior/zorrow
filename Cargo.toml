@@ -49,7 +49,7 @@ tendril = "0.5"
 # Networking
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
 url = "2.5"
-chrono = { version = "0.4", features = ["serde"] }
+jiff = { version = "1.1", default-features = false, features = ["std"] }
 
 # CLI
 clap = { version = "4.5", features = ["derive"] }
