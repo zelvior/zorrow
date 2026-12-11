@@ -1,6 +1,6 @@
 # Zorrow Roadmap (living document)
 
-Status markers: ✅ done · 🚧 in progress · ❌ not started. Updated 2026-11-29.
+Status markers: ✅ done · 🚧 in progress · ❌ not started. Updated 2026-12-12.
 
 ## Phase 0 — Foundation ✅ (this commit)
 - ✅ Repository structure, workspace, pinned toolchain (1.100.1)
@@ -72,3 +72,16 @@ Status markers: ✅ done · 🚧 in progress · ❌ not started. Updated 2026-11
 - ✅ Packaging CI: .deb (musl static), .rpm (musl static), Homebrew formula (all 4 targets) on release
 - 🚧 Packaging templates: AUR PKGBUILD (multi-arch), .deb (glibc 2.17+), .rpm (musl), Homebrew (Linux/macOS x86_64/ARM64)
 - ❌ AUR submission (manual), distro native packages (Debian, Fedora, Alpine, etc.).
+
+## Phase 8 — Android Companion (zorrow-link) 🚧
+- ✅ APK builds via Gradle + AGP 8.1 (Kotlin, API 24–34)
+- ✅ Foreground service + MCP server (NanoHTTPD, port 8765, SSE transport)
+- ✅ Shizuku binder integration (fallback to `Runtime.exec`)
+- ✅ Headless WebView engine (off-screen 1×1 WebView, JS eval)
+- ✅ 14 MCP tools: device_status, ui_get_tree, ui_tap, ui_swipe, ui_input_text,
+  ui_keyevent, ui_screenshot, app_list, app_launch, clipboard_get/set,
+  notifications_get, web_render, shell_exec (opt-in)
+- ✅ UI: single-card dashboard (Shizuku status, server controls, safety switches, log feed)
+- 🚧 CI gate (compile-only) added to CI workflow; release APK artifacts on tag push
+- ❌ Unit / instrumented tests
+- ❌ Play Store / F-Droid / GH Release binary distribution
