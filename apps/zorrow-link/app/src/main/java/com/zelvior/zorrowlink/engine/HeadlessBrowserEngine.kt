@@ -72,7 +72,7 @@ class HeadlessBrowserEngine private constructor(private val app: Application) {
             wv.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, loadedUrl: String?) {
                     super.onPageFinished(view, loadedUrl)
-                    jsScript?.let { view?.evaluateJavascript(it, {}) }
+                    jsScript?.let { view?.evaluateJavascript(sanitizeJs(it), {}) }
                     if (captureScreenshot) {
                         view?.buildDrawingCache()
                         screenRef.set(view?.drawingCache?.copy(Bitmap.Config.RGB_565, false))
@@ -120,5 +120,13 @@ class HeadlessBrowserEngine private constructor(private val app: Application) {
 
     fun destroy() {
         handler.post { webView?.let { it.stopLoading(); it.removeJavascriptInterface("SearchIdleNotifier"); it.destroy(); webView = null } }
+    }
+
+    // Only allow a safe subset: no eval/Function/import/etc., max length
+    private fun sanitizeJs(script: String): String {
+        val banned = listOf("eval", "Function", "constructor", "import", "require", "process", "globalThis")
+        val lowered = script.toLowerCase()
+        for (b in banned) if (lowered.contains(b)) return "// blocked: $b"
+        return if (script.length <= 2000) script else script.substring(0, 2000) + "// truncated"
     }
 }
