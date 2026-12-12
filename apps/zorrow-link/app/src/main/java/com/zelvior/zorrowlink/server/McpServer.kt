@@ -75,13 +75,13 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
             @Override
             fun send(outputStream: OutputStream) {
                 val writer = OutputStreamWriter(outputStream, "UTF-8")
+                val client = SseClient(writer)
                 try {
                     // Initial connected event
                     writer.write("event: connected\ndata: {}\n\n")
                     writer.flush()
 
                     // Register this connection
-                    val client = SseClient(writer)
                     synchronized(sseClients) { sseClients.add(client) }
 
                     // Keep connection alive
