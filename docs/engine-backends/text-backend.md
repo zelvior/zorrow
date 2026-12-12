@@ -20,10 +20,10 @@ file is the text backend's honest report. Last reviewed: 2026-11-28.
 
 - No JavaScript: dynamic content is invisible. Use the future CDP adapter for
   SPAs.
-- No cookies: login-gated pages fail; session layer lands in Phase 1–2.
+- No cookies by default: session layer is opt-in via `RuntimeConfig` cookie jar
+  (cookies sent/received per domain, `Max-Age` honored).
 - No SSRF gate yet: private-IP blocking is planned before any networked server
-  mode ships (Obscura ships one; we will too — noted as a security gap, not a
-  feature race).
+  mode ships.
 - No charset negotiation beyond UTF-8-lossy; non-UTF-8 documents are decoded
   lossily.
 - Accessibility tree is a static DOM+ARIA approximation (computed roles, names,
@@ -32,6 +32,9 @@ file is the text backend's honest report. Last reviewed: 2026-11-28.
 - Response bodies > `max_response_bytes` (default 5 MiB) fail with
   `BudgetExceeded`; text observations are clamped to `max_text_bytes`
   (default 256 KiB).
+- Anti-bot: UA rotation and proxy support are opt-in; no real-browser
+  impersonation by default; no CAPTCHA solver; challenge detection is signaling
+  only (HITL callback for human solve).
 
 ## What it is good for
 

@@ -50,11 +50,17 @@ Status markers: ✅ done · 🚧 in progress · ❌ not started. Updated 2026-12
   - ✅ Text backend: method-aware form submit (GET/POST) with filled field tracking; clear empties a field, select stores the chosen value for submit
   - ✅ Text backend: click (link navigation only), fill/type/clear/select, submit, evaluate_js (whitelisted expressions)
   - ❌ Text backend: hover, scroll, press_key, screenshot, upload_file, right_click, double_click — no layout engine, honest `Unsupported`
+- ✅ **Clean observation mode** — deterministic normalization: dedupe links by resolved href, drop controls with empty name/role/text, collapse whitespace, embed a11y tree + stats; `cleaned: true` flag
+- ✅ **Anti-bot: honest UA rotation** — configurable Zorrow-branded pool, sticky-per-domain (hash-based), opt-in
+- ✅ **Anti-bot: residential proxy support** — `RuntimeConfig.proxy`, ureq proxy wiring
+- ✅ **Anti-bot: challenge detection** — status 403/429/503 + 10 body markers (`g-recaptcha`, `cf-challenge`, `verify you are human`, …)
+- ✅ **Anti-bot: HITL resolver callback** — `TextBackend::with_human_resolver`, re-fetches once on `true`, propagates `human_required` + `challenge.kind` in `NavigationOutcome`
 
 ## Phase 5 — Legacy Compatibility 🚧
 - ✅ Platform reporting and legacy-class classification
 - 🚧 i386 / Win7 feasibility: QuickJS-NG track vs. frozen-engine track
-  (see docs/competitive/obscura.md for why V8-based competitors can't follow)
+  (V8-based competitors target modern 64-bit only; Zorrow's adapter
+  architecture keeps the core portable to i686/Win7)
 - ❌ ARMv7, Windows XP experimental
 
 ## Phase 6 — Independent Engine Development 🚧

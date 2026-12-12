@@ -4,6 +4,8 @@
 
 **The Agent Browser Runtime** — *Take Less. Enable More.*
 
+**2.53 MiB binary · zero external deps · runs on a 32-bit Atom · honest capability reporting**
+
 Zorrow is a complete, lightweight, AI-first browser runtime engineered for both
 modern and legacy hardware. It is two things at once:
 
@@ -17,6 +19,49 @@ modern and legacy hardware. It is two things at once:
 Zorrow follows one principle: **maximum useful browser capability per megabyte
 of RAM and per CPU cycle.** AI integration is optional; the runtime never
 requires an external LLM.
+
+### Feature Matrix
+
+| Capability | Text (default) | CDP (Chromium) | WebView (OS) |
+|---|---|---|---|
+| **Binary size** | **~2.5 MiB** | +browser | +webkit2gtk |
+| **Static fetch + HTML5 parse** | ✅ | ✅ | ✅ |
+| **Observation modes** | 7 (semantic, dom, text, a11y, network, diff, **clean**) | 7 | 7 |
+| **JavaScript execution** | ❌ (QuickJS opt-in) | ✅ | ✅ |
+| **Screenshots** | ❌ | ✅ | ✅ |
+| **Real DOM / click / type** | ❌ (link nav only) | ✅ | ✅ |
+| **Cookies / storage** | ✅ per-domain | ✅ | ✅ |
+| **Disk persistence** | ✅ JSON | ✅ | ✅ |
+| **Anti-bot: UA rotation** | ✅ **honest, sticky-per-domain** | ✅ | ✅ |
+| **Anti-bot: residential proxy** | ✅ `http://user:pass@host:port` | ✅ | ✅ |
+| **Anti-bot: challenge detection** | ✅ 403/429/503 + 10 markers | ✅ | ✅ |
+| **Anti-bot: HITL resolver** | ✅ callback + re-fetch | ✅ | ✅ |
+| **Legacy (i686/Win7/ARMv7)** | ✅ **tested on Atom i686** | ❌ 64-bit only | ❌ 64-bit only |
+| **External deps** | **none** | Chromium | webkit2gtk |
+
+### Quickstart (30 seconds)
+
+```bash
+# 1. Install (auto-detects platform, prefers static musl)
+curl -fsSL https://raw.githubusercontent.com/zelvior/zorrow/main/scripts/install.sh | sh
+
+# 2. Verify
+zorrow info
+zorrow capabilities
+
+# 3. Observe a page (machine-readable JSON, budgeted)
+zorrow snapshot https://example.com --mode semantic
+zorrow snapshot https://example.com --mode clean   # deduped links, a11y tree, noise-stripped
+
+# 4. Run as MCP server (11 tools for AI agents)
+zorrow mcp
+```
+
+Then add to your MCP client (Claude Code, Cursor, Zed, etc.):
+
+```json
+{ "mcpServers": { "zorrow": { "command": "zorrow", "args": ["mcp"] } } }
+```
 
 ---
 
@@ -78,7 +123,7 @@ exists today:
 | Area | Crate | Status |
 |---|---|---|
 | Engine Adapter API (backend boundary contract) | `zorrow-engine-api` | ✅ v0 — trait + honest capability matrix |
-| Text/HTTP engine backend | `zorrow-backend-text` | ✅ fetch → HTML5 parse → all six observation modes (semantic, dom, text, accessibility, network, diff) |
+| Text/HTTP engine backend | `zorrow-backend-text` | ✅ fetch → HTML5 parse → all seven observation modes (semantic, dom, text, accessibility, network, diff, clean) |
 | Zorrow-owned compact DOM (first own engine component) | `zorrow-dom` | ✅ html5ever `TreeSink`, fully iterative walkers (deep-page safe) |
 | Agent protocol wire types | `zorrow-protocol` | ✅ all six observation modes + element refs + 15 actions + JSON-RPC 2.0 |
 | Agent-first CLI | `zorrow-cli` | ✅ `info` / `capabilities` / `fetch` / `snapshot` / `serve` (JSON-RPC) / `mcp` (MCP stdio) / `setup` (interactive wizard for all backends); `--cdp-endpoint` flag |
@@ -305,11 +350,15 @@ SDK wrappers in `sdks/`.
 **Yes, working now (text backend, zero external dependencies):**
 - HTTP(S) fetch with redirect handling, byte-capped bodies
 - HTML5 parsing (spec-grade tree builder, malformed-input repair)
-- Six observation modes: `semantic`, `dom`, `text`, `accessibility`, `network`, `diff`
+- **Seven** observation modes: `semantic`, `dom`, `text`, `accessibility`, `network`, `diff`, **`clean`** (deduped links, non-empty controls, embedded a11y tree, `cleaned: true`)
 - Byte/node/depth budgets on every observation
 - Stable element references in observations (CDP backend targets them via `data-zorrow-ref` + `querySelector`; text backend reports refs and supports Fill/Type with tracked values, Submit with GET/POST)
 - Multi-context sessions: isolated cookies, IndexedDB, history per context
 - Cookie + IndexedDB persistence to disk, restored on startup (cookies sent/received per domain; `Max-Age` honored, `document.cookie` readable)
+- **Anti-bot: honest UA rotation** (Zorrow-branded pool, sticky-per-domain, opt-in)
+- **Anti-bot: residential proxy support** (`http://user:pass@host:port`)
+- **Anti-bot: challenge detection** (status 403/429/503 + 10 body markers → `human_required` + `challenge.kind`)
+- **Anti-bot: HITL resolver callback** (open real browser, human solves, sync cookies, re-fetch once)
 - JSON-RPC 2.0 and MCP stdio servers
 - CLI: `info`, `capabilities`, `fetch`, `snapshot`, `serve`, `mcp`, `setup` (wizard for all backends); `--cdp-endpoint` flag
 
@@ -357,7 +406,7 @@ agent actually received back — the budgeted, machine-readable point of Zorrow.
 | 1 | Report build/platform facts | CLI `info` | ✅ legacy-class i386 detected | ~50 B |
 | 2 | Get the honest capability matrix | CLI `capabilities` | ✅ 6 obs modes, `Full` network, `None` JS/CSS/render | ~380 B |
 | 3 | Fetch a page's text | CLI `fetch example.com` | ✅ extracted text | 158 B |
-| 4 | Observe `example.com` in all 6 modes | CLI `snapshot --mode …` | ✅ semantic 349 B · dom 189 B · text 225 B · accessibility 66 B · network 190 B · diff 0 B | 349 B max |
+| 4 | Observe `example.com` in all 7 modes | CLI `snapshot --mode …` | ✅ semantic 349 B · dom 189 B · text 225 B · accessibility 66 B · network 190 B · diff 0 B · clean 512 B | 512 B max |
 | 5 | Observe a bigger page with a node budget | CLI `snapshot iana.org --mode dom --max-nodes 300` | ✅ 101 DOM nodes, budget respected | 5,284 B |
 | 6 | Open + observe a page | JSON-RPC `page.open` + `page.observe` | ✅ page id 1, semantic observation | 383 B |
 | 7 | Navigate with a redirect + read final URL | JSON-RPC `page.navigate` + `page.current_url` | ✅ `iana.org/domains/example` → `iana.org/help/example-domains` | 6.7 KB nav |
@@ -377,7 +426,7 @@ handshake over the network — not Zorrow's own work. Cold binary start is
 ┌────────────────────────────────────────────────────────────────────┐
 │ Layer 5 · Agent interfaces   CLI ✅ · JSON-RPC ✅ · MCP ✅ · Setup wizard ✅ │
 ├────────────────────────────────────────────────────────────────────┤
-│ Layer 4 · Observations             semantic ✅ · refs ✅ · all 6   │
+│ Layer 4 · Observations             semantic ✅ · refs ✅ · all 7   │
 ├────────────────────────────────────────────────────────────────────┤
 │ Layer 3 · Runtime (multi-context sessions)  ✅                   │
 ├────────────────────────────────────────────────────────────────────┤
@@ -385,7 +434,12 @@ handshake over the network — not Zorrow's own work. Cold binary start is
 │           ├─ backend: text (HTTP+HTML5)      ✅                   │
 │           │  ├─ cookies per domain            ✅                   │
 │           │  ├─ form submit GET/POST          ✅                   │
-│           │  └─ filled field tracking         ✅                   │
+│           │  ├─ filled field tracking         ✅                   │
+│           │  ├─ clean mode (dedupe, a11y)     ✅                   │
+│           │  ├─ anti-bot: UA rotation         ✅                   │
+│           │  ├─ anti-bot: proxy support       ✅                   │
+│           │  ├─ anti-bot: challenge detection ✅                   │
+│           │  └─ anti-bot: HITL resolver       ✅                   │
 │           ├─ backend: cdp                    ✅ (WebSocket; Chromium) │
 │           ├─ bridge: quickjs-ng            ✅ stub · 🚧 engine    │
 │           └─ own component: compact DOM    ✅                     │
@@ -406,8 +460,9 @@ handshake over the network — not Zorrow's own work. Cold binary start is
 | `zorrow-mcp` | MCP stdio server (11 tools + 1 resource) with text/cdp runtimes |
 | `zorrow-cli` | the `zorrow` binary (CLI commands + setup wizard) |
 
-More in [`docs/architecture/overview.md`](docs/architecture/overview.md) and
-[`docs/roadmap.md`](docs/roadmap.md).
+More in [`docs/architecture/overview.md`](docs/architecture/overview.md),
+[`docs/roadmap.md`](docs/roadmap.md), [`docs/faq.md`](docs/faq.md), and
+[`docs/antibot.md`](docs/antibot.md).
 
 ## Non-negotiables
 
@@ -421,13 +476,12 @@ More in [`docs/architecture/overview.md`](docs/architecture/overview.md) and
 
 ## Context: the headless-browser field
 
-Obscura (Apache-2.0, ~37k★ as of 2026-11) proves the demand for agent-native
-headless browsing — and serves modern 64-bit platforms only (glibc 2.35+,
-Windows x86_64, V8-based). Zorrow takes structurally different lanes:
-legacy/low-resource platforms, a human-facing browser, byte-budgeted
-observations, and GPL-3.0 openness. See
-[`docs/competitive/obscura.md`](docs/competitive/obscura.md) for the factual
-comparison.
+The headless-browser landscape has converged on agent-native demand:
+machines, not humans, are the primary consumers. Modern 64-bit-only
+incumbents (glibc 2.35+, Windows x86_64, V8-based runtimes) leave
+structurally different lanes open: legacy/low-resource platforms,
+a human-facing browser, byte-budgeted observations, and GPL-3.0
+openness.
 
 ## License
 

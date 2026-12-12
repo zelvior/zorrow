@@ -15,10 +15,10 @@ extrapolation.
 | When | 2026-11-28 (CI step "Measure release binary", `stat -c%s`) |
 
 Context, without apples-to-oranges claims: engines that bundle V8 and a
-rendering stack (e.g. Obscura self-reports ~70 MiB) pay for that weight by
-design. Zorrow's v0 CLI contains no JS engine and no renderer — the 2.53 MiB
-is fetch + HTML5 parsing + observation machinery only. As backends grow, this
-file tracks how each capability moves the number.
+rendering stack pay for that weight by design (self-reported ~70 MiB in the
+same class). Zorrow's v0 CLI contains no JS engine and no renderer — the 2.53
+MiB is fetch + HTML5 parsing + observation machinery only. As backends grow,
+this file tracks how each capability moves the number.
 
 ## Startup — measured
 

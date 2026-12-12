@@ -2,8 +2,7 @@
 
 Decision record, fact-checked 2026-11-28 against the projects' published
 repositories and metadata. Companion documents:
-[`docs/competitive/obscura.md`](competitive/obscura.md), the
-[roadmap](../roadmap.md), and the [adapter contract](../../crates/zorrow-engine-api/).
+the [roadmap](../roadmap.md), and the [adapter contract](../../crates/zorrow-engine-api/).
 
 ## The rule
 

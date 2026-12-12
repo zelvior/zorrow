@@ -246,6 +246,7 @@ multi-context tools (`context.*`) are MCP-only for now.
 | `page.observe` accessibility | ✅ Works | Tree with roles, names (labelledby → aria-label → alt → label → content → title), states (`disabled`, `checked`, `expanded`…), `aria-*` attributes |
 | `page.observe` network | ✅ Works | Resources, status, bytes, content-type |
 | `page.observe` diff | ✅ Works | Diffs against an empty baseline on the first call (everything "added"), then against the prior snapshot |
+| `page.observe` clean | ✅ Works | Deduped links, non-empty controls only, a11y tree embedded, `cleaned: true` |
 | `page.execute` click | ✅ Works | Navigates when the ref is a link (link target resolved from the snapshot); `Unsupported` otherwise — no click simulation |
 | `page.execute` evaluate_js | ✅ Works | Limited to `document.title`, `document.cookie`, `location.href`, etc. |
 | `page.execute` fill / type / clear / select | ✅ Works | Tracks filled values per field ref_id (clear empties, select stores the chosen value) |
@@ -271,12 +272,23 @@ and constrained hardware.
 |---|---|---|
 | Static page fetch | ✅ | ✅ |
 | HTML5 parsing | ✅ | — |
-| Six observation modes | ✅ | ✅ |
+| Seven observation modes | ✅ (+ clean) | ✅ |
 | JavaScript execution | ❌ | ✅ |
 | Screenshots | ❌ | ✅ |
 | Real DOM navigation | ❌ | ✅ |
 | External deps | None | Browser required |
 | Build feature gate | Default | `--features cdp` |
+
+## Anti-bot capabilities (text backend)
+
+| Feature | Status | Notes |
+|---|---|---|
+| Honest UA rotation | ✅ Works | Zorrow-branded pool, sticky-per-domain (hash-based), opt-in via `RuntimeConfig.ua_pool` |
+| Residential proxy support | ✅ Works | `RuntimeConfig.proxy = "http://user:pass@host:port"` |
+| Challenge detection | ✅ Works | Status 403/429/503 + 10 body markers; sets `human_required` + `challenge.kind` |
+| HITL resolver callback | ✅ Works | `TextBackend::with_human_resolver`; re-fetches once, sync cookies manually |
+
+See [`docs/antibot.md`](antibot.md) for full details, ethics, and the challenge marker table.
 
 ## CDP backend setup
 
