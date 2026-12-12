@@ -65,13 +65,10 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
         addLog("SSE connected from $clientIp")
 
         // SSE via chunked response — each write goes to the client immediately
-        val sseHeaders = mapOf(
-            "Content-Type" to "text/event-stream",
+        return object : Response(Response.Status.OK, "text/event-stream", mapOf(
             "Cache-Control" to "no-cache",
             "Connection" to "keep-alive"
-        )
-
-        return object : Response(Response.Status.OK, sseHeaders) {
+        )) {
             @Override
             fun send(outputStream: OutputStream) {
                 val writer = OutputStreamWriter(outputStream, "UTF-8")
