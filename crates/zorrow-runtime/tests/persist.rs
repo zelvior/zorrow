@@ -52,6 +52,8 @@ impl EngineAdapter for StubBackend {
             redirected: false,
             bytes_received: 0,
             content_type: None,
+            challenge: None,
+            human_required: false,
         })
     }
 

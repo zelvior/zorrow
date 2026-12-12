@@ -14,9 +14,9 @@ use zorrow_dom::{
     walk_elements, Document, Handle, NodeData,
 };
 use zorrow_protocol::{
-    A11yNode, AccessibilityObservation, ControlRef, DiffKind, DiffLine, DiffObservation, DomNode,
-    DomOutline, FieldRef, FormRef, HeadingRef, ImageRef, LinkRef, NetworkObservation,
-    ResourceSummary, SemanticSnapshot, SnapshotStats, TextObservation,
+    A11yNode, AccessibilityObservation, CleanObservation, ControlRef, DiffKind, DiffLine,
+    DiffObservation, DomNode, DomOutline, FieldRef, FormRef, HeadingRef, ImageRef, LinkRef,
+    NetworkObservation, ResourceSummary, SemanticSnapshot, SnapshotStats, TextObservation,
 };
 
 /// Build the semantic snapshot of a parsed document.
@@ -455,6 +455,62 @@ pub fn build_accessibility_observation(
     }
 }
 
+/// Build a clean observation from a parsed document.
+///
+/// This is Zorrow's deterministic "clean the messy HTML" transform. It is not
+/// an ML model: the WHATWG-spec HTML5 parser (`html5ever`) already repaired
+/// broken markup into a clean DOM, and this layer *post-processes* that —
+/// dedupes links by resolved `href`, drops controls with no identity, and
+/// embeds the role-aware accessibility tree so agents get a noise-reduced,
+/// machine-readable view in a single payload.
+pub fn build_clean_observation(
+    base_url: &str,
+    doc: &Document,
+    revision: u32,
+    max_bytes: usize,
+) -> CleanObservation {
+    let semantic = build_semantic_snapshot(base_url, doc, revision, max_bytes);
+
+    // De-dupe links by resolved href (keep first in document order).
+    let mut seen_href: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut deduped_links = Vec::new();
+    for link in &semantic.links {
+        let key = link.href.trim().to_string();
+        if seen_href.insert(key) {
+            deduped_links.push(link.clone());
+        }
+    }
+    // Drop controls with no identifying name (noise for agents).
+    let deduped_controls: Vec<ControlRef> = semantic
+        .controls
+        .iter()
+        .filter(|c| c.name.as_deref().is_some_and(|n| !n.is_empty()))
+        .cloned()
+        .collect();
+
+    let stats = SnapshotStats {
+        links: deduped_links.len(),
+        controls: deduped_controls.len(),
+        ..semantic.stats
+    };
+
+    let a11y_obs = build_accessibility_observation(base_url, doc, revision);
+
+    CleanObservation {
+        url: base_url.to_string(),
+        revision,
+        title: semantic.title,
+        stats,
+        headings: semantic.headings,
+        links: deduped_links,
+        forms: semantic.forms,
+        controls: deduped_controls,
+        text: semantic.text,
+        a11y: a11y_obs.nodes,
+        cleaned: true,
+    }
+}
+
 /// Collect every `aria-*` attribute on an element (keys kept, values clamped).
 fn aria_attrs(node: &Handle) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
@@ -833,6 +889,22 @@ mod tests {
             Some("https://example.test/logo.png")
         );
         assert_eq!(snap.images[0].alt.as_deref(), Some("Logo"));
+    }
+
+    #[test]
+    fn clean_dedupes_links_drops_empty_controls_embeds_a11y() {
+        let messy = b"<body><a href='/x'>one</a><a href='/x'>one again</a><button>X</button><button></button></body>";
+        let doc = parse_html_document(messy).expect("parse");
+        let obs = build_clean_observation("https://example.test/", &doc, 1, 64 * 1024);
+        // Two links with the same resolved href collapse to one.
+        assert_eq!(obs.links.len(), 1, "links deduped: {:?}", obs.links);
+        assert_eq!(obs.stats.links, 1);
+        // The empty button (no name) is dropped; the named one survives.
+        assert_eq!(obs.controls.len(), 1, "controls: {:?}", obs.controls);
+        assert_eq!(obs.controls[0].name.as_deref(), Some("X"));
+        // A11y tree is embedded (both buttons are interactive).
+        assert!(!obs.a11y.is_empty(), "a11y tree empty");
+        assert!(obs.cleaned);
     }
 
     #[test]

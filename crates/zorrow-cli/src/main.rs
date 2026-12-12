@@ -160,6 +160,7 @@ enum ModeArg {
     Accessibility,
     Network,
     Diff,
+    Clean,
 }
 
 impl ModeArg {
@@ -171,6 +172,7 @@ impl ModeArg {
             ModeArg::Accessibility => ObservationMode::Accessibility,
             ModeArg::Network => ObservationMode::Network,
             ModeArg::Diff => ObservationMode::Diff,
+            ModeArg::Clean => ObservationMode::Clean,
         }
     }
 }

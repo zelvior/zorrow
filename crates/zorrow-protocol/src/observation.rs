@@ -22,6 +22,9 @@ pub enum ObservationMode {
     Visual,
     Network,
     Diff,
+    /// Deterministic, noise-reduced, deduplicated view of a page for
+    /// structured extraction. Supported by the text backend.
+    Clean,
 }
 
 /// Explicit support level for an engine capability. Backends must report
@@ -152,6 +155,35 @@ pub struct SemanticSnapshot {
     pub text: Option<String>,
 }
 
+/// Clean observation: a deterministic, noise-reduced view of a page for
+/// structured extraction. Reuses the semantic leaf types (headings, links,
+/// forms, controls), collapses duplicate links by resolved href, drops empty
+/// controls, and embeds the accessibility tree for role-aware agents.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanObservation {
+    pub url: String,
+    pub revision: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    pub stats: SnapshotStats,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub headings: Vec<HeadingRef>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<LinkRef>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub forms: Vec<FormRef>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub controls: Vec<ControlRef>,
+    /// Bounded plain-text preview of the page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Accessibility tree (interactive + labeled elements, ARIA roles/states).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub a11y: Vec<A11yNode>,
+    /// Always true for CleanObservation; lets agents distinguish it from SemanticSnapshot at a glance.
+    pub cleaned: bool,
+}
+
 /// Plain-text observation (extracted page text).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TextObservation {
@@ -270,6 +302,18 @@ pub struct DiffLine {
     pub text: String,
 }
 
+/// A detected anti-bot / CAPTCHA challenge on a page fetch. Carried up to
+/// `page.navigate` / `page.open` results so an agent knows a human hand-off
+/// is required (Zorrow never solves CAPTCHAs itself).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChallengeInfo {
+    /// Challenge class: `status_403`, `status_429`, `status_503`, `body_marker`.
+    pub kind: String,
+    /// The marker substring that triggered a `body_marker` detection.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub marker: Option<String>,
+}
+
 /// Any observation payload. The serde tag doubles as the mode marker.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case")]
@@ -280,6 +324,7 @@ pub enum Observation {
     Accessibility(AccessibilityObservation),
     Network(NetworkObservation),
     Diff(DiffObservation),
+    Clean(CleanObservation),
 }
 
 impl ObservationMode {
@@ -294,6 +339,7 @@ impl ObservationMode {
             ObservationMode::Visual => "visual",
             ObservationMode::Network => "network",
             ObservationMode::Diff => "diff",
+            ObservationMode::Clean => "clean",
         }
     }
 }
@@ -308,6 +354,7 @@ impl Observation {
             Observation::Accessibility(_) => ObservationMode::Accessibility,
             Observation::Network(_) => ObservationMode::Network,
             Observation::Diff(_) => ObservationMode::Diff,
+            Observation::Clean(_) => ObservationMode::Clean,
         }
     }
 }
@@ -364,6 +411,7 @@ mod tests {
             ObservationMode::Visual,
             ObservationMode::Network,
             ObservationMode::Diff,
+            ObservationMode::Clean,
         ];
         for m in modes {
             let json = serde_json::to_string(&m).expect("serialize");

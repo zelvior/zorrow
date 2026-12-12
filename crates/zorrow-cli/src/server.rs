@@ -142,6 +142,7 @@ fn parse_mode(s: &str) -> ZResult<zorrow_protocol::ObservationMode> {
         "accessibility" => ObservationMode::Accessibility,
         "network" => ObservationMode::Network,
         "diff" => ObservationMode::Diff,
+        "clean" => ObservationMode::Clean,
         other => return Err(ZorrowError::Config(format!("unknown mode: {other}"))),
     })
 }

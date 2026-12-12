@@ -200,7 +200,7 @@ impl McpServer {
                     "properties": {
                         "page": { "type": "integer" },
                         "context": { "type": "string" },
-                        "mode": { "type": "string", "enum": ["semantic", "dom", "text", "accessibility", "network", "diff"], "default": "semantic" },
+                        "mode": { "type": "string", "enum": ["semantic", "dom", "text", "accessibility", "network", "diff", "clean"], "default": "semantic" },
                         "max_bytes": { "type": "integer" },
                         "max_nodes": { "type": "integer" },
                         "max_depth": { "type": "integer" }
@@ -518,6 +518,7 @@ impl McpServer {
                     "accessibility" => zorrow_protocol::ObservationMode::Accessibility,
                     "network" => zorrow_protocol::ObservationMode::Network,
                     "diff" => zorrow_protocol::ObservationMode::Diff,
+                    "clean" => zorrow_protocol::ObservationMode::Clean,
                     _ => {
                         return Err(zorrow_core::ZorrowError::Config(format!(
                             "invalid mode: {:?}",

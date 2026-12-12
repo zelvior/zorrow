@@ -25,7 +25,7 @@
 
 use serde::{Deserialize, Serialize};
 use zorrow_core::{ZResult, ZorrowError};
-use zorrow_protocol::{Action, ActionResult, Observation, ObservationMode, Support};
+use zorrow_protocol::{Action, ActionResult, ChallengeInfo, Observation, ObservationMode, Support};
 
 /// Identifier of an open page within one backend instance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -109,6 +109,13 @@ pub struct NavigationOutcome {
     pub redirected: bool,
     pub bytes_received: usize,
     pub content_type: Option<String>,
+    /// A detected anti-bot / CAPTCHA challenge on this load, when one fired.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub challenge: Option<ChallengeInfo>,
+    /// Set when a challenge means a human must act (Zorrow never solves
+    /// CAPTCHAs itself; it hands off).
+    #[serde(default)]
+    pub human_required: bool,
 }
 
 /// Parameters for one observation request. Every budget is explicit:

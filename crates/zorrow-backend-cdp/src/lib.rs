@@ -390,6 +390,8 @@ impl EngineAdapter for CdpBackend {
             redirected: false,
             bytes_received: state.html.len(),
             content_type: Some("text/html".to_string()),
+            challenge: None,
+            human_required: false,
         })
     }
 

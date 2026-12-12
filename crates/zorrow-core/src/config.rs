@@ -47,6 +47,19 @@ pub struct RuntimeConfig {
     pub max_text_bytes: usize,
     /// Optional cookies + IndexedDB persistence directory. Default: ~/.local/share/zorrow.
     pub storage_path: Option<PathBuf>,
+    /// Honest user-agent rotation pool. When empty, the single `user_agent`
+    /// is sent on every request (default behavior). With 2+, one is picked
+    /// **sticky-per-domain** (same origin sees the same UA across a session —
+    /// human-like, not random per request).
+    ///
+    /// Default `user_agent` is Zorrow-branded. This pool exists for rotation,
+    /// not for *impersonating* other browsers — that corrupts web compatibility
+    /// data for everyone and is only a user opt-in, never a default.
+    pub ua_pool: Vec<String>,
+    /// Optional proxy for HTTP(S) requests (residential or datacenter).
+    /// Format: `http://user:pass@host:port` or `http://host:port`. When set,
+    /// every request in this backend is routed through it.
+    pub proxy: Option<String>,
 }
 
 impl Default for RuntimeConfig {
@@ -60,6 +73,8 @@ impl Default for RuntimeConfig {
             max_document_nodes: DEFAULT_MAX_DOCUMENT_NODES,
             max_text_bytes: DEFAULT_MAX_TEXT_BYTES,
             storage_path: None,
+            ua_pool: Vec::new(),
+            proxy: None,
         }
     }
 }
@@ -85,6 +100,13 @@ impl RuntimeConfig {
         }
         if self.max_text_bytes == 0 {
             return Err(ZorrowError::Config("max_text_bytes must be > 0".into()));
+        }
+        for ua in &self.ua_pool {
+            if ua.trim().is_empty() {
+                return Err(ZorrowError::Config(
+                    "ua_pool entries must not be empty".into(),
+                ));
+            }
         }
         Ok(())
     }
@@ -112,5 +134,31 @@ mod tests {
     fn default_storage_path_is_none() {
         let cfg = RuntimeConfig::default();
         assert!(cfg.storage_path.is_none());
+    }
+
+    #[test]
+    fn empty_pool_and_none_proxy_are_defaults() {
+        let cfg = RuntimeConfig::default();
+        assert!(cfg.ua_pool.is_empty());
+        assert!(cfg.proxy.is_none());
+    }
+
+    #[test]
+    fn blank_pool_entries_are_rejected() {
+        let cfg = RuntimeConfig {
+            ua_pool: vec!["Mozilla/5.0".into(), "  ".into()],
+            ..Default::default()
+        };
+        assert!(cfg.validate().is_err());
+    }
+
+    #[test]
+    fn multi_ua_pool_is_valid() {
+        let cfg = RuntimeConfig {
+            ua_pool: vec!["A/1".into(), "B/2".into()],
+            proxy: Some("http://proxy.local:8080".into()),
+            ..Default::default()
+        };
+        assert!(cfg.validate().is_ok());
     }
 }

@@ -14,10 +14,16 @@ use zorrow_engine_api::{
     unsupported_mode, EngineAdapter, EngineCapabilities, NavigationOutcome, PageId, SnapshotRequest,
 };
 use zorrow_protocol::{
-    Action, ActionResult, Observation, ObservationMode, ResourceSummary, Support, Verification,
+    Action, ActionResult, ChallengeInfo, Observation, ObservationMode, ResourceSummary, Support,
+    Verification,
 };
 
 use crate::observe;
+
+/// One human-in-the-loop resolver: given the URL that hit a challenge and the
+/// marker that triggered it, attempt a human hand-off (open in a real browser,
+/// let the user solve the CAPTCHA, sync cookies) and report success.
+pub type HumanResolver = Box<dyn Fn(&str, &str) -> bool + Send + Sync>;
 
 /// Parsed or raw content of one loaded page.
 pub enum PageContent {
@@ -45,6 +51,10 @@ pub struct PageState {
     pub network_resources: Vec<ResourceSummary>,
     /// Tracked filled field values: field_ref_id -> value (for form submit).
     pub filled_values: HashMap<String, String>,
+    /// A detected anti-bot / CAPTCHA challenge on this load, if any.
+    pub challenge: Option<ChallengeInfo>,
+    /// True when a challenge fired and a human hand-off is required.
+    pub human_required: bool,
 }
 
 /// Collected form submit info to avoid borrow issues across the call.
@@ -62,17 +72,23 @@ pub struct TextBackend {
     next_page_id: u64,
     capabilities: EngineCapabilities,
     cookie_jar: CookieJar,
+    human_resolver: Option<HumanResolver>,
 }
 
 impl TextBackend {
     /// Build the backend with the given runtime configuration.
     pub fn new(config: RuntimeConfig) -> ZResult<Self> {
         config.validate()?;
-        let agent = ureq::AgentBuilder::new()
+        let mut builder = ureq::AgentBuilder::new()
             .timeout(Duration::from_secs(config.timeout_secs))
             .redirects(config.max_redirects)
-            .user_agent(&config.user_agent)
-            .build();
+            .user_agent(&config.user_agent);
+        if let Some(proxy) = &config.proxy {
+            let proxy = ureq::Proxy::new(proxy)
+                .map_err(|err| ZorrowError::Config(format!("invalid proxy '{proxy}': {err}")))?;
+            builder = builder.proxy(proxy);
+        }
+        let agent = builder.build();
         let capabilities = EngineCapabilities {
             backend_id: "text".to_string(),
             backend_version: zorrow_core::VERSION.to_string(),
@@ -93,6 +109,7 @@ impl TextBackend {
                 ObservationMode::Accessibility,
                 ObservationMode::Network,
                 ObservationMode::Diff,
+                ObservationMode::Clean,
             ],
             notes: vec![
                 "no JavaScript execution: content rendered by servers is what agents see"
@@ -114,7 +131,19 @@ impl TextBackend {
             next_page_id: 1,
             capabilities,
             cookie_jar: CookieJar::new(),
+            human_resolver: None,
         })
+    }
+
+    /// Attach a human-in-the-loop resolver for CAPTCHA/anti-bot challenges.
+    ///
+    /// The resolver receives the URL and the marker/kind that triggered the
+    /// challenge, should open the URL in a real browser (or push to a phone),
+    /// let the user solve it, then sync cookies back. Returns true if the
+    /// challenge is considered resolved (Zorrow will re-fetch once).
+    pub fn with_human_resolver(mut self, f: HumanResolver) -> Self {
+        self.human_resolver = Some(f);
+        self
     }
 
     /// Validate a URL against the configured scheme policy.
@@ -137,6 +166,13 @@ impl TextBackend {
     pub fn fetch_page(&mut self, url: &str) -> ZResult<PageState> {
         let parsed = self.validate_url(url)?;
         let mut req = self.agent.get(parsed.as_str());
+        // UA rotation: sticky-per-domain when pool > 1.
+        if self.config.ua_pool.len() > 1 {
+            if let Some(domain) = parsed.domain() {
+                let ua = self.pick_ua(Some(domain));
+                req = req.set("User-Agent", ua);
+            }
+        }
         // Send cookies from jar
         if let Some(domain) = parsed.domain() {
             if let Some(jar_cookies) = self.cookie_jar.get_domain(domain) {
@@ -198,6 +234,8 @@ impl TextBackend {
         }
 
         let body_str = String::from_utf8_lossy(&body).to_string();
+        // Clone for challenge detection; the other is moved into content.
+        let body_for_challenge = body_str.clone();
         let content = if looks_html {
             let ct = content_type.clone().unwrap_or_default();
             PageContent::Html {
@@ -220,6 +258,23 @@ impl TextBackend {
             bytes: body.len() as u64,
         }];
 
+        // Detect challenge and, if resolver available, attempt hand-off + re-fetch once.
+        let (challenge, human_required) = Self::detect_challenge(status, &body_for_challenge)
+            .map(|(kind, marker)| {
+                let info = ChallengeInfo { kind, marker };
+                let req_human = true;
+                if let Some(resolver) = &self.human_resolver {
+                    if resolver(&final_url, info.marker.as_deref().unwrap_or("")) {
+                        // Resolver succeeded: re-fetch once to get the post-challenge page.
+                        if self.fetch_page(url).is_ok() {
+                            return (Some(info), false);
+                        }
+                    }
+                }
+                (Some(info), req_human)
+            })
+            .unwrap_or((None, false));
+
         Ok(PageState {
             requested_url: parsed.as_str().to_string(),
             final_url,
@@ -232,7 +287,59 @@ impl TextBackend {
             prev_snapshot: None,
             network_resources: net_resources,
             filled_values: HashMap::new(),
+            challenge,
+            human_required,
         })
+    }
+
+    /// Pick a UA for the given domain: sticky-per-domain when pool > 1,
+    /// else the single legacy `user_agent`.
+    fn pick_ua(&self, domain: Option<&str>) -> &str {
+        if self.config.ua_pool.is_empty() {
+            &self.config.user_agent
+        } else {
+            let idx = domain
+                .map(|d| {
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    std::hash::Hash::hash(d, &mut h);
+                    std::hash::Hasher::finish(&h) as usize % self.config.ua_pool.len()
+                })
+                .unwrap_or(0);
+            &self.config.ua_pool[idx]
+        }
+    }
+
+    /// Detect an anti-bot / CAPTCHA challenge. Returns (kind, marker) if one
+    /// is found, where `kind` is a stable class and `marker` is the specific
+    /// substring that triggered it (None for status-code challenges).
+    fn detect_challenge(status: u16, body: &str) -> Option<(String, Option<String>)> {
+        // Status-code based challenges.
+        match status {
+            403 => return Some(("status_403".into(), None)),
+            429 => return Some(("status_429".into(), None)),
+            503 => return Some(("status_503".into(), None)),
+            _ => {}
+        }
+        // Body markers (case-insensitive, substring). Small, deterministic table.
+        let lower = body.to_ascii_lowercase();
+        const MARKERS: &[&str] = &[
+            "g-recaptcha",
+            "recaptcha.net",
+            "cf-challenge",
+            "captcha",
+            "verify you are human",
+            "unusual traffic",
+            "are you a robot",
+            "please verify you are a human",
+            "access denied",
+            "blocked by cloudflare",
+        ];
+        for m in MARKERS {
+            if lower.contains(m) {
+                return Some(("body_marker".into(), Some((*m).into())));
+            }
+        }
+        None
     }
 
     /// Apply one `Set-Cookie` header. Honors `Max-Age` (and an empty value)
@@ -332,6 +439,8 @@ impl EngineAdapter for TextBackend {
             redirected: new_state.redirected,
             bytes_received: new_state.bytes_received,
             content_type: new_state.content_type.clone(),
+            challenge: new_state.challenge.clone(),
+            human_required: new_state.human_required,
         };
         let state = self.page_mut(page)?;
         *state = new_state;
@@ -359,7 +468,8 @@ impl EngineAdapter for TextBackend {
                 | ObservationMode::Accessibility
                 | ObservationMode::Dom
                 | ObservationMode::Text
-                | ObservationMode::Diff,
+                | ObservationMode::Diff
+                | ObservationMode::Clean,
             ) => {
                 // Parse HTML lazily on demand
                 let document = parse_html_document(html.as_bytes())?;
@@ -430,6 +540,14 @@ impl EngineAdapter for TextBackend {
                         );
                         state.prev_snapshot = Some(current_snap);
                         Ok(Observation::Diff(diff))
+                    }
+                    ObservationMode::Clean => {
+                        Ok(Observation::Clean(observe::build_clean_observation(
+                            &state.final_url,
+                            &document,
+                            state.revision,
+                            request.max_bytes.min(max_text_bytes),
+                        )))
                     }
                     _ => Err(unsupported_mode(self.id(), request.mode)),
                 }
