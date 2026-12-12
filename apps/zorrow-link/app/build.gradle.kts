@@ -11,8 +11,8 @@ android {
         applicationId = "com.zelvior.zorrowlink"
         minSdk = 26
         targetSdk = 34
-        versionCode = 20799
-        versionName = "0.2.0"
+        versionCode = 20800
+        versionName = "0.2.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")

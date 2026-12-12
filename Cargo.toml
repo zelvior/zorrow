@@ -18,7 +18,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 rust-version = "1.85"
 license = "GPL-3.0-or-later"
@@ -26,15 +26,15 @@ repository = "https://github.com/zelvior/zorrow"
 
 [workspace.dependencies]
 # Internal crates
-zorrow-core = { version = "0.2.0", path = "crates/zorrow-core" }
-zorrow-protocol = { version = "0.2.0", path = "crates/zorrow-protocol" }
-zorrow-dom = { version = "0.2.0", path = "crates/zorrow-dom" }
-zorrow-engine-api = { version = "0.2.0", path = "crates/zorrow-engine-api" }
-zorrow-backend-text = { version = "0.2.0", path = "crates/zorrow-backend-text" }
-zorrow-backend-cdp = { version = "0.2.0", path = "crates/zorrow-backend-cdp" }
-zorrow-mcp = { version = "0.2.0", path = "crates/zorrow-mcp" }
-zorrow-mcp-http = { version = "0.2.0", path = "crates/zorrow-mcp-http" }
-zorrow-runtime = { version = "0.2.0", path = "crates/zorrow-runtime" }
+zorrow-core = { version = "0.2.1", path = "crates/zorrow-core" }
+zorrow-protocol = { version = "0.2.1", path = "crates/zorrow-protocol" }
+zorrow-dom = { version = "0.2.1", path = "crates/zorrow-dom" }
+zorrow-engine-api = { version = "0.2.1", path = "crates/zorrow-engine-api" }
+zorrow-backend-text = { version = "0.2.1", path = "crates/zorrow-backend-text" }
+zorrow-backend-cdp = { version = "0.2.1", path = "crates/zorrow-backend-cdp" }
+zorrow-mcp = { version = "0.2.1", path = "crates/zorrow-mcp" }
+zorrow-mcp-http = { version = "0.2.1", path = "crates/zorrow-mcp-http" }
+zorrow-runtime = { version = "0.2.1", path = "crates/zorrow-runtime" }
 
 # Core
 thiserror = "2.0"
