@@ -4,13 +4,10 @@ import android.content.Context
 import android.util.Log
 import com.zelvior.zorrowlink.server.tools.*
 import fi.iki.elonen.NanoHTTPD.Response.Status.*
-import java.util.concurrent.LinkedBlockingQueue
 import fi.iki.elonen.NanoHTTPD
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.PrintWriter
-import java.net.ServerSocket
-import java.net.Socket
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -29,20 +26,14 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
     private val messageEndpoint = "/messages?sessionId=$sessionId"
     private val logEntries = ArrayList<String>()
     private val MAX_LOG = 50
-    private val eventQueue = LinkedBlockingQueue<Pair<String, String>>()
-    private val sseClients = ArrayList<SseClient>()
+        private val sseClients = mutableListOf<SseClient>()
 
-    private val sseThread = Thread({ runSseLoop() }, "zorrow-sse").apply { isDaemon = true }
-    private val writerThread = Thread({ runWriterLoop() }, "zorrow-sse-writer").apply { isDaemon = true }
-
-    class SseClient(val socket: Socket, val pw: PrintWriter)
+    class SseClient(val session: IHTTPSession, val pw: PrintWriter)
 
     fun startServer(): Boolean {
         return try {
             super.start()
             Log.i(TAG, "Started on port $listeningPort")
-            sseThread.start()
-            writerThread.start()
             true
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start", e)
@@ -51,9 +42,7 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
     }
 
     override fun stop() {
-        synchronized(sseClients) { sseClients.forEach { it.socket.close() }; sseClients.clear() }
-        synchronized(eventQueue) { eventQueue.clear() }
-        try { sseThread.interrupt(); writerThread.interrupt() } catch (_: Exception) {}
+        synchronized(sseClients) { sseClients.clear() }
         try { super.stop() } catch (_: Exception) {}
     }
 
@@ -80,36 +69,33 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
     }
 
     /** Drains events to active clients. */
-    private fun runWriterLoop() {
-        while (!Thread.currentThread().isInterrupted) {
-            val entry = try { eventQueue.take() } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-                return
-            }
-            if (entry != null) {
-                val body = "event: ${entry.first}\ndata: ${entry.second}\n\n"
-                synchronized(sseClients) {
-                    sseClients.removeAll { c ->
-                        try { c.pw.write(body); c.pw.flush(); false }
-                        catch (_: Exception) { c.socket.close(); true }
-                    }
-                    updateClientCount()
-                }
-            }
-        }
-    }
-
-    fun broadcast(name: String, data: String) {
-        eventQueue.put(name to data)
-    }
-
     override fun serve(session: IHTTPSession): Response {
         val path = session.uri.split("?").firstOrNull() ?: ""
         return when {
             path in listOf("/messages", "/mcp") -> handleMessages(session)
             path == "/health" -> newChunkedResponse(OK, "text/plain", java.io.ByteArrayInputStream("OK".toByteArray()))
+            path == "/sse" -> handleSse(session)
             else -> newFixedLengthResponse(NOT_FOUND, "application/json", """{"error":"not found"}""")
         }
+    }
+
+    private fun handleSse(session: IHTTPSession): Response {
+        val pw = PrintWriter(session.getOutputStream(), true)
+        val client = SseClient(session, pw)
+        synchronized(sseClients) { sseClients.add(client) }
+        addLog("SSE connected from ${session.remoteIp}")
+
+        // Keep connection alive until client closes or error
+        val body = "event: connected\ndata: {}\n\n"
+        pw.write(body)
+        pw.flush()
+
+        // NanoHTTPD will close the stream when client disconnects
+        while (!Thread.currentThread().isInterrupted) {
+            try { Thread.sleep(30_000) } catch (_: InterruptedException) { break }
+        }
+        synchronized(sseClients) { sseClients.remove(client) }
+        return newFixedLengthResponse(OK, "text/event-stream", "")
     }
 
     private fun handleMessages(session: IHTTPSession): Response {
