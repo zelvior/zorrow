@@ -11,7 +11,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-zorrow-core = { path = "../zorrow-core", version = "0.1.0" }
+zorrow-core = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { version = "1.40", features = ["rt", "rt-multi-thread", "macros", "sync", "time"] }
