@@ -8,8 +8,6 @@ import fi.iki.elonen.NanoHTTPD
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.PrintWriter
-import java.net.ServerSocket
-import java.net.Socket
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -46,28 +44,6 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
     override fun stop() {
         synchronized(sseClients) { sseClients.clear() }
         try { super.stop() } catch (_: Exception) {}
-    }
-
-    /** Listens for incoming SSE connections on a separate ServerSocket sharing the same port. */
-    private fun runSseLoop() {
-        var ss: ServerSocket? = null
-        try {
-            ss = ServerSocket(listeningPort)
-            ss.soTimeout = 0
-            while (!Thread.currentThread().isInterrupted) {
-                val sock = try { ss.accept() } catch (e: Exception) { continue }
-                val reader = sock.getInputStream().bufferedReader(Charsets.UTF_8)
-                val line = reader.readLine()
-                if (line != null && line.startsWith("GET /sse")) {
-                    while (reader.readLine()?.isNotBlank() == true) {} // drain headers
-                    synchronized(sseClients) {
-                        sseClients.add(SseClient(sock, PrintWriter(sock.getOutputStream(), true)))
-                        addLog("SSE connected from ${sock.remoteSocketAddress}")
-                    }
-                } else { sock.close() }
-            }
-        } catch (e: Exception) { if (!Thread.currentThread().isInterrupted) Log.w(TAG, "SSE loop ended", e) }
-        finally { try { ss?.close() } catch (_: Exception) {} }
     }
 
     /** Drains events to active clients. */
@@ -249,7 +225,7 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
     }
     val logs: List<String> get() = synchronized(logEntries) { ArrayList(logEntries) }
     val sessionIdStr: String get() = sessionId
-    val clientCount: Int get() = synchronized(sseClients) { sseClients.count { !it.socket.isClosed && it.socket.isConnected } }
+    val clientCount: Int get() = synchronized(sseClients) { sseClients.size }
     val token: String get() = PreferencesHelper.getToken()
     private fun updateClientCount() { addLog("Clients: $clientCount") }
     private fun generateSessionId() = ByteArray(16).also { Random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
