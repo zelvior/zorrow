@@ -3,11 +3,14 @@ package com.zelvior.zorrowlink.server
 import android.content.Context
 import android.util.Log
 import com.zelvior.zorrowlink.server.tools.*
-import fi.iki.elonen.NanoHTTPD.Response.Status.*
 import fi.iki.elonen.NanoHTTPD
+import fi.iki.elonen.NanoHTTPD.Response
+import fi.iki.elonen.NanoHTTPD.Response.Status.*
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.PrintWriter
+import java.io.ByteArrayInputStream
+import java.io.OutputStream
+import java.io.OutputStreamWriter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -28,7 +31,7 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
     private val MAX_LOG = 50
         private val sseClients = mutableListOf<SseClient>()
 
-    class SseClient(val session: IHTTPSession, val pw: PrintWriter)
+    class SseClient(val writer: java.io.OutputStreamWriter)
 
     fun startServer(): Boolean {
         return try {
@@ -58,22 +61,41 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
     }
 
     private fun handleSse(session: IHTTPSession): Response {
-        val pw = PrintWriter(session.getOutputStream(), true)
-        val client = SseClient(session, pw)
-        synchronized(sseClients) { sseClients.add(client) }
-        addLog("SSE connected from ${session.remoteIp}")
+        val clientIp = session.getRemoteIpAddress() ?: "unknown"
+        addLog("SSE connected from $clientIp")
 
-        // Keep connection alive until client closes or error
-        val body = "event: connected\ndata: {}\n\n"
-        pw.write(body)
-        pw.flush()
+        // SSE via chunked response — each write goes to the client immediately
+        val sseHeaders = mapOf(
+            "Content-Type" to "text/event-stream",
+            "Cache-Control" to "no-cache",
+            "Connection" to "keep-alive"
+        )
 
-        // NanoHTTPD will close the stream when client disconnects
-        while (!Thread.currentThread().isInterrupted) {
-            try { Thread.sleep(30_000) } catch (_: InterruptedException) { break }
+        return object : Response(Response.Status.OK, sseHeaders) {
+            @Override
+            fun send(outputStream: OutputStream) {
+                val writer = OutputStreamWriter(outputStream, "UTF-8")
+                try {
+                    // Initial connected event
+                    writer.write("event: connected\ndata: {}\n\n")
+                    writer.flush()
+
+                    // Register this connection
+                    val client = SseClient(writer)
+                    synchronized(sseClients) { sseClients.add(client) }
+
+                    // Keep connection alive
+                    while (!Thread.currentThread().isInterrupted) {
+                        try { Thread.sleep(30_000) } catch (_: InterruptedException) { break }
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "SSE client error", e)
+                } finally {
+                    synchronized(sseClients) { sseClients.remove(client) }
+                    try { writer.close() } catch (_: Exception) {}
+                }
+            }
         }
-        synchronized(sseClients) { sseClients.remove(client) }
-        return newFixedLengthResponse(OK, "text/event-stream", "")
     }
 
     private fun handleMessages(session: IHTTPSession): Response {
