@@ -1,20 +1,83 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release (e.g. 0.2.0)'
+        required: true
+        type: string
+      dry_run:
+        description: 'Skip git tag/push and GitHub Release creation'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
+  id-token: write
 
 jobs:
-  # One matrix row per target. musl builds are fully static (run on ancient
-  # glibc distros); gnu builds are lighter; rustls-only TLS means no system
-  # OpenSSL is linked, so every target cross-builds cleanly.
+  # Version bump + tag creation (runs first, single-threaded)
+  version:
+    name: Bump version and tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.set_version.outputs.version }}
+      tag: ${{ steps.set_version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Configure git
+        run: |
+          git config user.name "zelvior"
+          git config user.email "faizudemon@gmail.com"
+
+      - name: Set version
+        id: set_version
+        run: |
+          VERSION="${{ github.event.inputs.version }}"
+          if [[ -z "$VERSION" ]]; then
+            # Auto-bump minor if not provided
+            CURRENT=$(grep '^version = ' Cargo.toml | head -1 | cut -d'"' -f2)
+            IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT"
+            VERSION="$MAJOR.$((MINOR + 1)).0"
+          fi
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "tag=v$VERSION" >> $GITHUB_OUTPUT
+
+      - name: Bump Cargo.toml (workspace version)
+        run: |
+          VERSION="${{ steps.set_version.outputs.version }}"
+          sed -i "s/^version = \".*\"/version = \"$VERSION\"/" Cargo.toml
+
+      - name: Bump zorrow-link build.gradle.kts
+        run: |
+          VERSION="${{ steps.set_version.outputs.version }}"
+          sed -i "s/versionName = \".*\"/versionName = \"$VERSION\"/" apps/zorrow-link/app/build.gradle.kts
+          # Also bump versionCode (use epoch days for monotonic increase)
+          VERSION_CODE=$(date -d "$VERSION" +%s 2>/dev/null || echo $(($(date +%s) / 86400)))
+          sed -i "s/versionCode = .*/versionCode = $VERSION_CODE/" apps/zorrow-link/app/build.gradle.kts
+
+      - name: Commit version bump
+        run: |
+          git add Cargo.toml apps/zorrow-link/app/build.gradle.kts
+          git commit -m "chore: release ${{ steps.set_version.outputs.version }}"
+
+      - name: Create and push tag
+        if: ${{ !inputs.dry_run }}
+        run: |
+          TAG="${{ steps.set_version.outputs.tag }}"
+          git tag -a "$TAG" -m "Release $TAG"
+          git push origin HEAD --tags
+
+  # Build matrix for all 10 Rust targets
   build:
-    name: ${{ matrix.target }}
+    name: Build ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
+    needs: version
     strategy:
       fail-fast: false
       matrix:
@@ -22,33 +85,43 @@ jobs:
           - target: x86_64-unknown-linux-gnu
             runner: ubuntu-latest
             method: cross-toolchain
+            artifact: zorrow-${{ needs.version.outputs.version }}-x86_64-unknown-linux-gnu.tar.gz
           - target: i686-unknown-linux-gnu
             runner: ubuntu-latest
             method: cross-toolchain
+            artifact: zorrow-${{ needs.version.outputs.version }}-i686-unknown-linux-gnu.tar.gz
           - target: aarch64-unknown-linux-gnu
             runner: ubuntu-latest
             method: cross-toolchain
+            artifact: zorrow-${{ needs.version.outputs.version }}-aarch64-unknown-linux-gnu.tar.gz
           - target: x86_64-unknown-linux-musl
             runner: ubuntu-latest
             method: cross
+            artifact: zorrow-${{ needs.version.outputs.version }}-x86_64-unknown-linux-musl.tar.gz
           - target: i686-unknown-linux-musl
             runner: ubuntu-latest
             method: cross
+            artifact: zorrow-${{ needs.version.outputs.version }}-i686-unknown-linux-musl.tar.gz
           - target: aarch64-unknown-linux-musl
             runner: ubuntu-latest
             method: cross
+            artifact: zorrow-${{ needs.version.outputs.version }}-aarch64-unknown-linux-musl.tar.gz
           - target: x86_64-pc-windows-msvc
             runner: windows-latest
             method: native
+            artifact: zorrow-${{ needs.version.outputs.version }}-x86_64-pc-windows-msvc.zip
           - target: i686-pc-windows-msvc
             runner: windows-latest
             method: native
+            artifact: zorrow-${{ needs.version.outputs.version }}-i686-pc-windows-msvc.zip
           - target: x86_64-apple-darwin
             runner: macos-latest
             method: native
+            artifact: zorrow-${{ needs.version.outputs.version }}-x86_64-apple-darwin.tar.gz
           - target: aarch64-apple-darwin
             runner: macos-latest
             method: native
+            artifact: zorrow-${{ needs.version.outputs.version }}-aarch64-apple-darwin.tar.gz
     steps:
       - uses: actions/checkout@v4
 
@@ -82,19 +155,18 @@ jobs:
       - name: Package artifact
         shell: bash
         run: |
-          VERSION=${GITHUB_REF_NAME#v}
-          TGT=${{ matrix.target }}
-          OUT=target/${TGT}/release
+          VERSION="${{ needs.version.outputs.version }}"
+          TGT="${{ matrix.target }}"
+          OUT="target/${TGT}/release"
+          ART="${{ matrix.artifact }}"
           if [[ "$RUNNER_OS" == "Windows" ]]; then
-            ART="zorrow-${VERSION}-${TGT}.zip"
-            powershell -NoProfile -Command "Compress-Archive -Path '$OUT\zorrow.exe' -DestinationPath 'zorrow-${VERSION}-${TGT}.zip'"
-            powershell -NoProfile -Command "(Get-FileHash 'zorrow-${VERSION}-${TGT}.zip' -Algorithm SHA256).Hash.ToLower() + '  zorrow-${VERSION}-${TGT}.zip'" > "${ART}.sha256"
+            powershell -NoProfile -Command "Compress-Archive -Path '$OUT\zorrow.exe' -DestinationPath '$ART'"
+            powershell -NoProfile -Command "(Get-FileHash '$ART' -Algorithm SHA256).Hash.ToLower() + '  $ART'" > "${ART}.sha256"
           else
-            ART="zorrow-${VERSION}-${TGT}.tar.gz"
             tar -czf "$ART" -C "$OUT" zorrow
             sha256sum "$ART" > "${ART}.sha256"
           fi
-          ls -la "$ART"
+          ls -la "$ART" "${ART}.sha256"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -105,9 +177,11 @@ jobs:
             zorrow-*.zip
             zorrow-*.sha256
 
+  # Build Android APK (release, both arches)
   apk:
-    name: Build Android APK
+    name: Build Android APK (release)
     runs-on: ubuntu-latest
+    needs: version
     steps:
       - uses: actions/checkout@v4
 
@@ -127,47 +201,70 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
 
-      - name: Build debug APK
+      - name: Build release APK
         working-directory: apps/zorrow-link
-        run: ./gradlew assembleDebug
+        run: ./gradlew assembleRelease
 
-      - name: Package APK artifact
+      - name: Package APK artifacts
         shell: bash
         run: |
-          VERSION=${GITHUB_REF_NAME#v}
-          APK_PATH=apps/zorrow-link/app/build/outputs/apk/debug/app-debug.apk
-          if [[ ! -f "$APK_PATH" ]]; then
-            echo "APK not found at $APK_PATH"
-            exit 1
-          fi
-          cp "$APK_PATH" "zorrow-link-${VERSION}-debug.apk"
-          sha256sum "zorrow-link-${VERSION}-debug.apk" > "zorrow-link-${VERSION}-debug.apk.sha256"
-          ls -la "zorrow-link-${VERSION}-debug.apk"
+          VERSION="${{ needs.version.outputs.version }}"
+          # Release APKs are per-arch in output
+          for APK in apps/zorrow-link/app/build/outputs/apk/release/*.apk; do
+            if [[ -f "$APK" ]]; then
+              ARCH=$(basename "$APK" .apk | sed 's/.*-//')  # e.g. arm64-v8a, armeabi-v7a
+              DEST="zorrow-link-${VERSION}-${ARCH}.apk"
+              cp "$APK" "$DEST"
+              sha256sum "$DEST" > "${DEST}.sha256"
+              ls -la "$DEST" "${DEST}.sha256"
+            fi
+          done
 
-      - name: Upload APK artifact
+      - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
           name: android-apk
           path: |
-            zorrow-link-*-debug.apk
-            zorrow-link-*-debug.apk.sha256
+            zorrow-link-*-*.apk
+            zorrow-link-*-*.apk.sha256
 
+  # Create GitHub Release with all artifacts
   release:
     name: Create GitHub Release
     runs-on: ubuntu-latest
-    needs: [build, apk]
+    needs: [version, build, apk]
+    if: ${{ !inputs.dry_run }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
 
       - name: Flatten artifacts
-        run: find artifacts -type f \( -name 'zorrow-*' \) -exec cp {} . \;
+        run: |
+          find artifacts -type f \( -name 'zorrow-*' -o -name 'zorrow-link-*' \) -exec cp {} . \;
+
+      - name: Verify artifacts
+        run: |
+          echo "=== Rust binaries ==="
+          ls -la zorrow-*.tar.gz zorrow-*.zip 2>/dev/null || true
+          echo "=== Checksums ==="
+          ls -la zorrow-*.sha256 2>/dev/null || true
+          echo "=== Android APKs ==="
+          ls -la zorrow-link-*.apk 2>/dev/null || true
+          echo "=== APK Checksums ==="
+          ls -la zorrow-link-*.sha256 2>/dev/null || true
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: zorrow-*
+          tag_name: ${{ needs.version.outputs.tag }}
+          name: Zorrow ${{ needs.version.outputs.version }}
+          files: |
+            zorrow-*.tar.gz
+            zorrow-*.zip
+            zorrow-*.sha256
+            zorrow-link-*.apk
+            zorrow-link-*.sha256
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
