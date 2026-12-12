@@ -64,33 +64,27 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
         val clientIp = session.getRemoteIpAddress() ?: "unknown"
         addLog("SSE connected from $clientIp")
 
-        // SSE via chunked response — each write goes to the client immediately
-        return object : Response(Response.Status.OK, "text/event-stream", mapOf(
-            "Cache-Control" to "no-cache",
-            "Connection" to "keep-alive"
-        )) {
-            @Override
-            fun send(outputStream: OutputStream) {
-                val writer = OutputStreamWriter(outputStream, "UTF-8")
-                val client = SseClient(writer)
-                try {
-                    // Initial connected event
-                    writer.write("event: connected\ndata: {}\n\n")
-                    writer.flush()
+        // Use chunked response for SSE streaming
+        return newChunkedResponse(OK, "text/event-stream") { outputStream ->
+            val writer = OutputStreamWriter(outputStream, "UTF-8")
+            val client = SseClient(writer)
+            try {
+                // Initial connected event
+                writer.write("event: connected\ndata: {}\n\n")
+                writer.flush()
 
-                    // Register this connection
-                    synchronized(sseClients) { sseClients.add(client) }
+                // Register this connection
+                synchronized(sseClients) { sseClients.add(client) }
 
-                    // Keep connection alive
-                    while (!Thread.currentThread().isInterrupted) {
-                        try { Thread.sleep(30_000) } catch (_: InterruptedException) { break }
-                    }
-                } catch (e: Exception) {
-                    Log.w(TAG, "SSE client error", e)
-                } finally {
-                    synchronized(sseClients) { sseClients.remove(client) }
-                    try { writer.close() } catch (_: Exception) {}
+                // Keep connection alive
+                while (!Thread.currentThread().isInterrupted) {
+                    try { Thread.sleep(30_000) } catch (_: InterruptedException) { break }
                 }
+            } catch (e: Exception) {
+                Log.w(TAG, "SSE client error", e)
+            } finally {
+                synchronized(sseClients) { sseClients.remove(client) }
+                try { writer.close() } catch (_: Exception) {}
             }
         }
     }
