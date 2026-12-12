@@ -194,7 +194,9 @@ pub struct AccessibilityObservation {
     pub nodes: Vec<A11yNode>,
 }
 
-/// One accessibility node: an element and its ARIA role/name.
+/// One accessibility node. Forms a tree (via `children`) mirroring the
+/// document structure, enriched with the ARIA name, normalized states, and
+/// the full set of `aria-*` attributes an agent needs to act on a node.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct A11yNode {
     pub ref_id: String,
@@ -204,6 +206,17 @@ pub struct A11yNode {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     pub interactive: bool,
+    /// Normalized boolean states present on the node (e.g. "disabled",
+    /// "expanded", "checked", "required"). Omitted when none apply.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub states: Option<Vec<String>>,
+    /// All `aria-*` attributes on the element, for agents that need the raw
+    /// ARIA signal. Omitted when the element carries none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attributes: Option<BTreeMap<String, String>>,
+    /// Child accessibility nodes (document order). Empty when a leaf.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<A11yNode>,
 }
 
 /// Network observation: per-resource summary of what the page fetched.

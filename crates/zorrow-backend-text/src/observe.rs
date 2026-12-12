@@ -4,10 +4,10 @@
 //! reusable by future backends (e.g. a CDP adapter feeding the same
 //! protocol types from a rendered page).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use url::Url;
-use zorrow_core::text::{clamp_text, truncate_bytes};
+use zorrow_core::text::{clamp_text, normalize_text, truncate_bytes};
 use zorrow_dom::walk::SKIPPED_TAGS;
 use zorrow_dom::{
     attr_value, element_tag, element_text, extract_text, find_element_by_tag, own_text,
@@ -340,57 +340,317 @@ fn build_form(form: &Handle) -> FormRef {
 }
 
 /// Build an accessibility observation from a parsed document.
+///
+/// Produces a tree of [`A11yNode`]s mirroring the document structure, with
+/// each node carrying its normalized role, ARIA access name, description,
+/// boolean states, the full `aria-*` attribute set, and its children.
+/// Elements that are not themselves included (plain wrappers) are pruned,
+/// so their included descendants attach to the nearest included ancestor.
+///
+/// The text backend performs no layout/JS, so name computation is a static
+/// approximation of the ARIA access-name algorithm (labelledby → aria-label
+/// → alt → associated `label`/content → title). This is reported honestly as
+/// a Partial capability.
 pub fn build_accessibility_observation(
     base_url: &str,
     doc: &Document,
     revision: u32,
 ) -> AccessibilityObservation {
     let root = find_element_by_tag(&doc.document, "body").unwrap_or_else(|| doc.document.clone());
-    let mut nodes: Vec<A11yNode> = Vec::new();
-    walk_elements(&root, |node, _depth| {
+
+    // id → normalized text, and label[for] → label text, for resolving
+    // aria-labelledby / aria-describedby and form-control names.
+    let mut ids: HashMap<String, String> = HashMap::new();
+    let mut label_for: HashMap<String, String> = HashMap::new();
+    walk_elements(&root, |node, _| {
         let tag = element_tag(node).unwrap_or_default();
-        if SKIPPED_TAGS.contains(&tag.as_str()) {
-            return true;
+        if let Some(id) = attr_value(node, "id") {
+            ids.insert(
+                id.clone(),
+                clamp_text(&normalize_text(&element_text(node)), 200),
+            );
         }
-        // Skip elements with no role, aria label, or semantic meaning
-        let has_aria_label = attr_value(node, "aria-label").is_some();
-        let has_title = attr_value(node, "title").is_some();
-        let role = attr_value(node, "role")
-            .map(|r| r.to_ascii_lowercase())
-            .unwrap_or_else(|| default_role_for_tag(&tag, node));
-        if role.is_empty() && !has_aria_label && !has_title {
-            // Only include interactive tags or elements with explicit attributes
-            if !matches!(
-                tag.as_str(),
-                "a" | "button" | "input" | "select" | "textarea"
-            ) {
-                return true;
+        if tag == "label" {
+            if let Some(for_id) = attr_value(node, "for") {
+                label_for.insert(
+                    for_id,
+                    clamp_text(&normalize_text(&element_text(node)), 200),
+                );
             }
         }
-        let name = attr_value(node, "aria-label")
-            .or_else(|| attr_value(node, "title"))
-            .map(|n| clamp_text(&truncate_bytes(&n, 300), 200));
-        let description =
-            attr_value(node, "aria-describedby").map(|d| clamp_text(&truncate_bytes(&d, 500), 200));
-        let interactive = is_interactive_node(node);
-        nodes.push(A11yNode {
-            ref_id: format!("a{}", nodes.len() + 1),
-            role: if role.is_empty() {
-                "generic".to_string()
-            } else {
-                role
-            },
-            name,
-            description,
-            interactive,
-        });
         true
     });
+
+    // Phase 1: iterative pre-order. Assign a stable `a{n}` ref to each
+    // included element in document order, and record its nearest included
+    // ancestor (None = a top-level root). Iterative by design — adversarially
+    // deep pages must not overflow the stack.
+    let mut flat: Vec<A11yNode> = Vec::new();
+    let mut parent: Vec<Option<usize>> = Vec::new();
+    let mut open: Vec<(usize, usize)> = Vec::new(); // (element_depth, flat_index)
+    let mut stack: Vec<(Handle, usize)> = Vec::new();
+    for child in root.children.borrow().iter().rev() {
+        if matches!(&child.data, NodeData::Element { .. }) {
+            stack.push((child.clone(), 0));
+        }
+    }
+    while let Some((node, depth)) = stack.pop() {
+        let tag = element_tag(&node).unwrap_or_default();
+        let attrs = aria_attrs(&node);
+        if a11y_included(&node, &tag, &attrs) {
+            while open.last().is_some_and(|(d, _)| *d >= depth) {
+                open.pop();
+            }
+            let link = open.last().map(|&(_, i)| i);
+            let role = a11y_role(&node, &tag);
+            let idx = flat.len();
+            flat.push(A11yNode {
+                ref_id: format!("a{}", idx + 1),
+                role,
+                name: a11y_name(&node, &tag, &attrs, &ids, &label_for),
+                description: a11y_description(&attrs, &ids),
+                interactive: is_interactive(&node, &tag),
+                states: a11y_states(&node, &tag, &attrs),
+                attributes: if attrs.is_empty() { None } else { Some(attrs) },
+                children: Vec::new(),
+            });
+            parent.push(link);
+            open.push((depth, idx));
+        }
+        // Always descend so included descendants of a pruned wrapper are found.
+        for child in node.children.borrow().iter().rev() {
+            if matches!(&child.data, NodeData::Element { .. }) {
+                stack.push((child.clone(), depth + 1));
+            }
+        }
+    }
+
+    // Phase 2: attach children bottom-up via the parent links. A child's
+    // index is always > its parent's (pre-order), so iterate in reverse: each
+    // node is fully populated with its own children before it is cloned into
+    // its parent, preserving the full tree depth. Children accumulate in
+    // descending-index (reverse document) order, so each node's list is
+    // reversed at the moment it is cloned out — the clones are value copies,
+    // so a post-hoc pass over `flat` would not fix the copies already pushed
+    // into ancestors.
+    for i in (0..parent.len()).rev() {
+        if let Some(p) = parent[i] {
+            flat[i].children.reverse();
+            let child = flat[i].clone();
+            flat[p].children.push(child);
+        }
+    }
+    let mut roots: Vec<A11yNode> = Vec::new();
+    for i in 0..parent.len() {
+        if parent[i].is_none() {
+            flat[i].children.reverse();
+            roots.push(flat[i].clone());
+        }
+    }
+
     AccessibilityObservation {
         url: base_url.to_string(),
         revision,
-        nodes,
+        nodes: roots,
     }
+}
+
+/// Collect every `aria-*` attribute on an element (keys kept, values clamped).
+fn aria_attrs(node: &Handle) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    if let NodeData::Element { attrs, .. } = &node.data {
+        for a in attrs.borrow().iter() {
+            let key = a.name.local.to_string();
+            if key.starts_with("aria-") {
+                out.insert(key, clamp_text(a.value.as_ref(), 200));
+            }
+        }
+    }
+    out
+}
+
+/// Whether an element becomes an accessibility node. Mirrors the old filter:
+/// include anything with a computed role, ARIA label, or title; otherwise only
+/// interactive tags.
+fn a11y_included(node: &Handle, tag: &str, attrs: &BTreeMap<String, String>) -> bool {
+    if SKIPPED_TAGS.contains(&tag) {
+        return false;
+    }
+    if attrs.contains_key("aria-label") || attr_value(node, "title").is_some() {
+        return true;
+    }
+    let role = a11y_role(node, tag);
+    if !role.is_empty() && role != "generic" {
+        return true;
+    }
+    matches!(
+        tag,
+        "a" | "button" | "input" | "select" | "textarea" | "summary"
+    )
+}
+
+/// Effective ARIA role: explicit `role` attr, else the element's default role,
+/// else `"generic"`.
+fn a11y_role(node: &Handle, tag: &str) -> String {
+    if let Some(r) = attr_value(node, "role") {
+        let r = r.trim().to_ascii_lowercase();
+        if !r.is_empty() {
+            return r;
+        }
+    }
+    let d = default_role_for_tag(tag, node);
+    if d.is_empty() {
+        "generic".to_string()
+    } else {
+        d
+    }
+}
+
+/// ARIA access name, computed statically (no layout/JS).
+fn a11y_name(
+    node: &Handle,
+    tag: &str,
+    attrs: &BTreeMap<String, String>,
+    ids: &HashMap<String, String>,
+    label_for: &HashMap<String, String>,
+) -> Option<String> {
+    // 1. aria-labelledby
+    if let Some(refs) = attrs.get("aria-labelledby") {
+        let text = refs
+            .split_whitespace()
+            .filter_map(|id| ids.get(id))
+            .map(|s| s.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !text.trim().is_empty() {
+            return Some(clamp_text(&text, 200));
+        }
+    }
+    // 2. aria-label
+    if let Some(l) = attrs.get("aria-label") {
+        let t = l.trim();
+        if !t.is_empty() {
+            return Some(l.clone());
+        }
+    }
+    // 3. <img alt>
+    if tag == "img" {
+        match attr_value(node, "alt") {
+            Some(alt) if !alt.is_empty() => {
+                return Some(clamp_text(&normalize_text(&alt), 200));
+            }
+            Some(_) => return Some(String::new()),
+            None => {}
+        }
+    }
+    // 4. form controls: associated <label for>
+    if matches!(tag, "input" | "select" | "textarea") {
+        if let Some(id) = attr_value(node, "id") {
+            if let Some(l) = label_for.get(&id) {
+                return Some(l.clone());
+            }
+        }
+    }
+    // 5. name from contents for content-named roles
+    if matches!(
+        tag,
+        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "button" | "a" | "summary" | "legend"
+    ) {
+        let c = normalize_text(&element_text(node)).trim().to_string();
+        if !c.is_empty() {
+            return Some(clamp_text(&c, 200));
+        }
+    }
+    // 6. title fallback
+    if let Some(t) = attr_value(node, "title") {
+        if !t.trim().is_empty() {
+            return Some(clamp_text(&normalize_text(&t), 200));
+        }
+    }
+    None
+}
+
+/// ARIA description: aria-describedby (resolved) else aria-description.
+fn a11y_description(
+    attrs: &BTreeMap<String, String>,
+    ids: &HashMap<String, String>,
+) -> Option<String> {
+    if let Some(refs) = attrs.get("aria-describedby") {
+        let text = refs
+            .split_whitespace()
+            .filter_map(|id| ids.get(id))
+            .map(|s| s.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !text.trim().is_empty() {
+            return Some(clamp_text(&text, 200));
+        }
+    }
+    if let Some(d) = attrs.get("aria-description") {
+        let t = d.trim();
+        if !t.is_empty() {
+            return Some(d.clone());
+        }
+    }
+    None
+}
+
+/// Normalized boolean states present on the element.
+fn a11y_states(node: &Handle, tag: &str, attrs: &BTreeMap<String, String>) -> Option<Vec<String>> {
+    let mut s: Vec<String> = Vec::new();
+    if attr_value(node, "disabled").is_some() {
+        s.push("disabled".into());
+    }
+    if attr_value(node, "required").is_some() {
+        s.push("required".into());
+    }
+    if matches!(tag, "input" | "output") && attr_value(node, "checked").is_some() {
+        s.push("checked".into());
+    }
+    if matches!(tag, "input" | "textarea") && attr_value(node, "readonly").is_some() {
+        s.push("readonly".into());
+    }
+    if matches!(tag, "select" | "input") && attr_value(node, "multiple").is_some() {
+        s.push("multiple".into());
+    }
+    for (k, v) in attrs {
+        match k.as_str() {
+            "aria-expanded" if v == "true" => s.push("expanded".into()),
+            "aria-expanded" if v == "false" => s.push("collapsed".into()),
+            "aria-selected" if v == "true" => s.push("selected".into()),
+            "aria-pressed" if v == "true" => s.push("pressed".into()),
+            "aria-busy" if v == "true" => s.push("busy".into()),
+            "aria-hidden" if v == "true" => s.push("hidden".into()),
+            _ => {}
+        }
+    }
+    if s.is_empty() {
+        None
+    } else {
+        Some(s)
+    }
+}
+
+/// Whether the element is directly actionable by an agent.
+fn is_interactive(node: &Handle, tag: &str) -> bool {
+    if let Some(t) = attr_value(node, "tabindex") {
+        if t != "-1" && t.parse::<i32>().unwrap_or(0) >= 0 {
+            return true;
+        }
+    }
+    matches!(
+        tag,
+        "a" | "button"
+            | "input"
+            | "select"
+            | "textarea"
+            | "summary"
+            | "details"
+            | "option"
+            | "embed"
+            | "object"
+            | "iframe"
+    )
 }
 
 fn default_role_for_tag(tag: &str, node: &Handle) -> String {
@@ -432,15 +692,6 @@ fn default_role_for_tag(tag: &str, node: &Handle) -> String {
         }
         _ => "".to_string(),
     }
-}
-
-fn is_interactive_node(node: &Handle) -> bool {
-    if let Some(tabindex) = attr_value(node, "tabindex") {
-        if tabindex != "-1" && tabindex.parse::<i32>().unwrap_or(0) >= 0 {
-            return true;
-        }
-    }
-    false
 }
 
 /// Build a network observation from page fetch metadata.
@@ -672,5 +923,105 @@ mod tests {
         );
         // Unknown ref and the anchor-only page state resolve to None.
         assert_eq!(resolve_link_target(&snap, "l99"), None);
+    }
+
+    // --- accessibility tree ---
+
+    const A11Y_FIXTURE: &str = r##"
+        <body>
+          <main id="main">
+            <h1 id="title">Dashboard</h1>
+            <nav aria-label="Primary"><a href="/home" aria-describedby="hint">Home</a></nav>
+            <button disabled aria-pressed="true">Save</button>
+            <input type="checkbox" checked required aria-label="Subscribe">
+            <div role="tablist" aria-label="Tabs">
+              <div role="tab" aria-selected="true">One</div>
+            </div>
+          </main>
+        </body>
+    "##;
+
+    fn a11y_tree() -> AccessibilityObservation {
+        let doc = parse_html_document(A11Y_FIXTURE.as_bytes()).expect("parse");
+        build_accessibility_observation("https://example.test/dash/", &doc, 1)
+    }
+
+    fn find_ref<'a>(node: &'a A11yNode, ref_id: &str) -> Option<&'a A11yNode> {
+        if node.ref_id == ref_id {
+            return Some(node);
+        }
+        node.children.iter().find_map(|c| find_ref(c, ref_id))
+    }
+
+    #[test]
+    fn a11y_tree_has_hierarchy_and_stable_refs() {
+        let obs = a11y_tree();
+        assert_eq!(obs.nodes.len(), 1, "single root: {:?}", obs.nodes);
+        let main = &obs.nodes[0];
+        assert_eq!(main.ref_id, "a1");
+        assert_eq!(main.role, "main");
+        assert_eq!(main.children.len(), 5, "main children: {:?}", main.children);
+        // nav is a3; its child is the link a4.
+        let nav = find_ref(main, "a3").expect("nav a3");
+        assert_eq!(nav.role, "navigation");
+        assert_eq!(nav.name.as_deref(), Some("Primary"));
+        assert_eq!(nav.children.len(), 1);
+        assert_eq!(nav.children[0].role, "link");
+    }
+
+    #[test]
+    fn a11y_captures_aria_attributes_and_names() {
+        let obs = a11y_tree();
+        let main = &obs.nodes[0];
+        // Link a4: aria-describedby captured, name falls back to content.
+        let link = find_ref(main, "a4").expect("link a4");
+        assert_eq!(
+            link.attributes
+                .as_ref()
+                .unwrap()
+                .get("aria-describedby")
+                .map(String::as_str),
+            Some("hint")
+        );
+        assert_eq!(link.name.as_deref(), Some("Home"));
+        // Heading a2: content-derived name.
+        assert_eq!(
+            find_ref(main, "a2").unwrap().name.as_deref(),
+            Some("Dashboard")
+        );
+    }
+
+    #[test]
+    fn a11y_reports_states() {
+        let obs = a11y_tree();
+        let main = &obs.nodes[0];
+        let button = find_ref(main, "a5").expect("button a5");
+        let bstates = button.states.as_deref().expect("button has states");
+        assert!(bstates.contains(&"disabled".to_string()), "{bstates:?}");
+        assert!(bstates.contains(&"pressed".to_string()), "{bstates:?}");
+        assert!(button.interactive);
+
+        let input = find_ref(main, "a6").expect("input a6");
+        assert_eq!(input.role, "checkbox");
+        let istates = input.states.as_deref().expect("checkbox has states");
+        assert!(istates.contains(&"checked".to_string()), "{istates:?}");
+        assert!(istates.contains(&"required".to_string()), "{istates:?}");
+
+        let tab = find_ref(main, "a8").expect("tab a8");
+        let tstates = tab.states.as_deref().expect("tab has states");
+        assert!(tstates.contains(&"selected".to_string()), "{tstates:?}");
+    }
+
+    #[test]
+    fn a11y_prunes_plain_wrappers_but_keeps_descendants() {
+        // A bare div wraps an interactive element; the div (no role/aria) is
+        // pruned but the button inside is still a node attached to the nearest
+        // included ancestor.
+        let doc =
+            parse_html_document(b"<body><div><button>Go</button></div></body>").expect("parse");
+        let obs = build_accessibility_observation("https://x/", &doc, 1);
+        assert_eq!(obs.nodes.len(), 1, "{:?}", obs.nodes);
+        assert_eq!(obs.nodes[0].role, "button", "div wrapper pruned");
+        assert!(obs.nodes[0].children.is_empty());
     }
 }

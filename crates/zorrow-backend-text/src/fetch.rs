@@ -99,6 +99,9 @@ impl TextBackend {
                     .to_string(),
                 "no CSS parsing or layout: text extraction uses block-level heuristics".to_string(),
                 "no rendering: no screenshots, no visual observations".to_string(),
+                "accessibility tree is a static DOM+ARIA approximation (computed roles, names, \
+                 states, aria-* attributes); no live accessibility API or layout/JS"
+                    .to_string(),
                 "cookies sent/received per domain; no localStorage/IndexedDB yet".to_string(),
                 "responses are capped by max_response_bytes; text observations by max_text_bytes"
                     .to_string(),

@@ -243,7 +243,7 @@ multi-context tools (`context.*`) are MCP-only for now.
 | `page.observe` semantic | ✅ Works | Headings, links, forms, controls, text |
 | `page.observe` dom | ✅ Works | Full DOM outline with depth |
 | `page.observe` text | ✅ Works | Plain text extraction |
-| `page.observe` accessibility | ✅ Works | Minimal (role/tag/name from HTML) |
+| `page.observe` accessibility | ✅ Works | Tree with roles, names (labelledby → aria-label → alt → label → content → title), states (`disabled`, `checked`, `expanded`…), `aria-*` attributes |
 | `page.observe` network | ✅ Works | Resources, status, bytes, content-type |
 | `page.observe` diff | ✅ Works | Diffs against an empty baseline on the first call (everything "added"), then against the prior snapshot |
 | `page.execute` click | ✅ Works | Navigates when the ref is a link (link target resolved from the snapshot); `Unsupported` otherwise — no click simulation |
