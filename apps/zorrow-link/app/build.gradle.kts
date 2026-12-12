@@ -11,7 +11,7 @@ android {
         applicationId = "com.zelvior.zorrowlink"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
+        versionCode = 20799
         versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
