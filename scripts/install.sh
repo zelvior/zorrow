@@ -6,6 +6,7 @@ set -eu
 
 VERSION="${ZORROW_VERSION:-latest}"
 API="https://api.github.com/repos/zelvior/zorrow"
+REPO="https://github.com/zelvior/zorrow"
 
 case "$(uname -s)" in
   Linux)
@@ -40,7 +41,7 @@ if [ "$VERSION" = "latest" ]; then
   VERSION=$(curl -fsSL "${API}/releases/latest" | sed -n 's/.*"tag_name": *"v\{0,1\}\([0-9][^"]*\)".*/\1/p' | head -1)
 fi
 
-URL="${API}/releases/download/v${VERSION}/zorrow-${VERSION}-${TARGET}.${EXT}"
+URL="${REPO}/releases/download/v${VERSION}/zorrow-${VERSION}-${TARGET}.${EXT}"
 echo "Installing zorrow v${VERSION} (${TARGET}) ..."
 TMP=$(mktemp)
 curl -fsSL -o "$TMP" "$URL"

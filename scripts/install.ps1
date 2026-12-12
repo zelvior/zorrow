@@ -3,6 +3,7 @@
 [CmdletBinding()] param([string]$Version = "latest")
 $ErrorActionPreference = "Stop"
 $api = "https://api.github.com/repos/zelvior/zorrow"
+$repo = "https://github.com/zelvior/zorrow"
 $arch = if ([Environment]::Is64BitOperatingSystem) { "x86_64" } else { "i686" }
 $target = "$arch-pc-windows-msvc"
 
@@ -11,7 +12,7 @@ if ($Version -eq "latest") {
   $Version = $latest.tag_name.TrimStart('v')
 }
 
-$url = "$api/releases/download/v$Version/zorrow-$Version-$target.zip"
+$url = "$repo/releases/download/v$Version/zorrow-$Version-$target.zip"
 Write-Host "Installing zorrow v$Version ($target) ..."
 $tmp = Join-Path $env:TEMP "zorrow.zip"
 Invoke-WebRequest $url -OutFile $tmp
