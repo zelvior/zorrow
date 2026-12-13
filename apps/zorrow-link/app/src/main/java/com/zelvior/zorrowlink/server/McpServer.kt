@@ -75,7 +75,7 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
         val client = SseClient(writer)
 
         // Write initial connected event and register client
-        Thread(start = true) {
+        Thread {
             try {
                 writer.write("event: connected\ndata: {}\n\n")
                 writer.flush()
