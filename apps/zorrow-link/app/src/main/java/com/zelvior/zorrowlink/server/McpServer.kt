@@ -9,8 +9,11 @@ import fi.iki.elonen.NanoHTTPD.Response.Status.*
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
+import java.io.IOException
 import java.io.OutputStream
 import java.io.OutputStreamWriter
+import java.io.PipedInputStream
+import java.io.PipedOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -64,19 +67,22 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
         val clientIp = session.getRemoteIpAddress() ?: "unknown"
         addLog("SSE connected from $clientIp")
 
-        // Use chunked response for SSE streaming
-        return newChunkedResponse(OK, "text/event-stream") { outputStream ->
-            val writer = OutputStreamWriter(outputStream, "UTF-8")
-            val client = SseClient(writer)
+        // Use PipedInputStream/PipedOutputStream for SSE streaming
+        // NanoHTTPD 2.3.1's newChunkedResponse expects an InputStream it reads from
+        val pipeIn = PipedInputStream()
+        val pipeOut = PipedOutputStream(pipeIn)
+        val writer = OutputStreamWriter(pipeOut, "UTF-8")
+        val client = SseClient(writer)
+
+        // Write initial connected event and register client
+        Thread(start = true) {
             try {
-                // Initial connected event
                 writer.write("event: connected\ndata: {}\n\n")
                 writer.flush()
 
-                // Register this connection
                 synchronized(sseClients) { sseClients.add(client) }
 
-                // Keep connection alive
+                // Keep connection alive with periodic heartbeats
                 while (!Thread.currentThread().isInterrupted) {
                     try { Thread.sleep(30_000) } catch (_: InterruptedException) { break }
                 }
@@ -85,8 +91,11 @@ class McpServer(private val context: Context) : NanoHTTPD(PreferencesHelper.getS
             } finally {
                 synchronized(sseClients) { sseClients.remove(client) }
                 try { writer.close() } catch (_: Exception) {}
+                try { pipeOut.close() } catch (_: Exception) {}
             }
-        }
+        }.start()
+
+        return newChunkedResponse(OK, "text/event-stream", pipeIn)
     }
 
     private fun handleMessages(session: IHTTPSession): Response {
