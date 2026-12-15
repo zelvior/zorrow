@@ -485,5 +485,5 @@ openness.
 
 ## License
 
-GPL-3.0-or-later. Third-party dependencies are all permissive (MIT / Apache-2.0
+Zelvior-Labs-Unified-License-1.0. Third-party dependencies are all permissive (MIT / Apache-2.0
 / BSD / ISC); the license audit confirmed no GPL-incompatible licenses.
